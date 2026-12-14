@@ -321,8 +321,10 @@ try {
     if (-not (Test-ESpeakNG)) {
         $WinGet = Get-Command winget.exe -CommandType Application -ErrorAction SilentlyContinue
         if ($WinGet) {
-            Write-Step "Installing eSpeak NG with WinGet"
-            & $WinGet.Source install --id eSpeak-NG.eSpeak-NG --exact --source winget
+            Invoke-NativeStep -Description "Installing eSpeak NG with WinGet" -FilePath $WinGet.Source -Arguments @(
+                "install", "--id", "eSpeak-NG.eSpeak-NG", "--exact", "--source", "winget",
+                "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
+            )
         }
         if (-not (Test-ESpeakNG)) {
             throw "eSpeak NG is required. Install it from https://github.com/espeak-ng/espeak-ng/releases and rerun this installer."

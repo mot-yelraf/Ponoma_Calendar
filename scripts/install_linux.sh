@@ -106,8 +106,24 @@ case "$APP_DIR" in
 esac
 
 if ! command -v espeak-ng >/dev/null 2>&1; then
-  printf 'Install eSpeak NG with your package manager before running this installer (Debian/Ubuntu: sudo apt install espeak-ng).\n' >&2
-  exit 1
+  if ! command -v apt-get >/dev/null 2>&1; then
+    printf 'Install espeak-ng with your system package manager and rerun this installer.\n' >&2
+    exit 1
+  fi
+  apt_command=(apt-get)
+  if (( EUID != 0 )); then
+    if ! command -v sudo >/dev/null 2>&1; then
+      printf 'Ask an administrator to install espeak-ng with apt-get and rerun this installer.\n' >&2
+      exit 1
+    fi
+    apt_command=(sudo apt-get)
+  fi
+  printf 'Installing eSpeak NG with APT.\n'
+  if ! "${apt_command[@]}" update || ! "${apt_command[@]}" install -y espeak-ng ||
+     ! command -v espeak-ng >/dev/null 2>&1; then
+    printf 'Could not install espeak-ng with APT. Resolve the package manager error and rerun this installer.\n' >&2
+    exit 1
+  fi
 fi
 if ! command -v pw-play >/dev/null 2>&1 &&
    ! command -v paplay >/dev/null 2>&1 &&

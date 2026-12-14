@@ -117,7 +117,7 @@ The window automatically fits smaller displays.
 Install the GTK/WebKit runtime first on Debian, Ubuntu, or Raspberry Pi OS:
 
 ```bash
-sudo apt install python3 python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 espeak-ng alsa-utils
+sudo apt install python3 python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 alsa-utils
 ```
 
 Then install and launch:
@@ -127,7 +127,7 @@ Then install and launch:
 ~/Ponoma/run_bd_calendar_gui.sh
 ```
 
-The Linux installer creates a Ponoma icon in the application menu,
+The Linux installer installs eSpeak NG with APT when needed. It creates a Ponoma icon in the application menu,
 even when auto-start is disabled. Reinstalling points it to the selected runtime;
 uninstalling removes it only if it still points to that installation.
 
@@ -165,7 +165,7 @@ service and installed `.venv`; local JSON data is preserved unless
 
 ### Windows PowerShell
 
-The Windows installer creates Ponoma shortcuts on the Desktop and
+The Windows installer installs eSpeak NG with WinGet when needed. It creates Ponoma shortcuts on the Desktop and
 in the Start menu, using the calendar icon and selected runtime. Reinstalling
 updates these shortcuts; uninstalling removes only shortcuts for that runtime.
 
