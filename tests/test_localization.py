@@ -107,8 +107,6 @@ def test_voice_engines_map_new_languages_and_regional_preferences(monkeypatch):
     assert {_espeak_language(DisplayLocale(tag)) for tag in CATALOGS.values()} == {
         "ar", "de", "es-419", "fr", "hi", "it", "ja", "nl", "pl", "pt-br", "uk", "cmn",
     }
-    assert _espeak_language(resolve_display_locale("system", "pt-PT")) == "pt-pt"
-    assert _espeak_language(resolve_display_locale("system", "zh-Hant")) == "en-us"
     monkeypatch.setattr("biodynamic_calendar_app.speech._run", lambda command: (
         "Luciana pt_BR # Teste\nJoana pt_PT # Teste\nMajed ar_001 # اختبار"
     ))
@@ -116,6 +114,49 @@ def test_voice_engines_map_new_languages_and_regional_preferences(monkeypatch):
     assert _apple_voice(resolve_display_locale("system", "ar-EG"), "male") == "Majed"
     with pytest.raises(RuntimeError, match="matching voice"):
         _apple_voice(resolve_display_locale("system", "ar-EG"), "female")
+
+
+@pytest.mark.parametrize(("language", "voice"), [
+    ("en-029", "en-029"),
+    ("en-Latn-GB", "en-gb"),
+    ("es-Latn-ES", "es"),
+    ("es-MX", "es-419"),
+    ("fr-Latn-BE", "fr-be"),
+    ("fr-CH", "fr-ch"),
+    ("fr-CA", "fr"),
+    ("pt-PT", "pt-pt"),
+    ("pt-Latn-PT", "pt-pt"),
+    ("zh-Hant", "en-us"),
+])
+def test_espeak_prefers_a_supported_regional_voice(language, voice):
+    assert _espeak_language(resolve_display_locale("system", language)) == voice
+
+
+@pytest.mark.parametrize(("mode", "voice", "installed", "expected"), [
+    ("system", "female", "Karen en_AU # Test", "Karen"),
+    ("system", "male", "Lee en_AU # Test", "Lee"),
+    ("system", "female", "", "Samantha"),
+    ("english", "female", "Karen en_AU # Test", "Samantha"),
+])
+def test_apple_voice_prefers_installed_australian_voice(monkeypatch, mode, voice, installed, expected):
+    monkeypatch.setattr("biodynamic_calendar_app.speech._run", lambda command: (
+        f"Samantha en_US # Test\nAlex en_US # Test\n{installed}"
+    ))
+    assert _apple_voice(resolve_display_locale(mode, "en-AU"), voice) == expected
+
+
+@pytest.mark.parametrize(("language", "voice", "expected"), [
+    ("en-IE", "female", "Moira"),
+    ("en-Latn-IN", "male", "Rishi"),
+    ("en-ZA", "female", "Tessa"),
+    ("en-IE", "male", "Alex"),
+])
+def test_apple_voice_prefers_a_supported_english_region(monkeypatch, language, voice, expected):
+    monkeypatch.setattr("biodynamic_calendar_app.speech._run", lambda command: (
+        "Samantha en_US # Test\nAlex en_US # Test\nMoira en_IE # Test\n"
+        "Rishi en_IN # Test\nTessa en_ZA # Test"
+    ))
+    assert _apple_voice(resolve_display_locale("system", language), voice) == expected
 
 
 def test_daily_summary_shares_locale_independent_data(monkeypatch, tmp_path):

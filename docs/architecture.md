@@ -52,7 +52,9 @@ bundled catalogs with locally calculated calendar and astronomy data.
 
 ## Announcements
 
-The FastAPI server checks saved schedules in the calendar location’s time zone. It records each queued occurrence in the local config file to avoid duplicate playback after a restart or during the repeated hour when daylight saving time ends. Speech is generated locally from calendar data using macOS Say or eSpeak NG. A playback worker sends scheduled audio to the server’s audio output.
+The FastAPI server checks saved schedules in the calendar location’s time zone. It records each queued occurrence in the local config file to avoid duplicate playback after a restart or during the repeated hour when daylight saving time ends. Speech is generated locally from calendar data using macOS Say or eSpeak NG. eSpeak NG uses 155 words per minute for voice previews and scheduled announcements. A playback worker sends scheduled audio to the server’s audio output.
+
+In System language mode, Ponoma prefers a voice for the browser's language and region when the speech engine supports it. It uses the translation language's default pronunciation or another installed voice of the same language when the requested dialect is unavailable. Voice previews use the current browser locale, and scheduled announcements use the locale saved with the voice settings.
 
 ## Data archives
 

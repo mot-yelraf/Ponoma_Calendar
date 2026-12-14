@@ -72,10 +72,10 @@ ipconfig getifaddr en0
 ## Linux
 
 On Debian, Ubuntu, and Raspberry Pi OS, install the native GTK/WebKit packages
-used by pywebview and the system speech and playback tools:
+used by pywebview and the audio playback tools:
 
 ```bash
-sudo apt install python3 python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 espeak-ng alsa-utils
+sudo apt install python3 python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 alsa-utils
 ```
 
 ```bash
@@ -83,7 +83,7 @@ sudo apt install python3 python3-venv python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4
 ~/Ponoma/run_bd_calendar_gui.sh
 ```
 
-The Linux installer requires `espeak-ng` and one of `pw-play`, `paplay`, or `aplay`. Scheduled announcements use the audio session of the account running the calendar.
+The Linux installer installs `espeak-ng` with APT when needed and may prompt for `sudo`. On distributions without APT, install `espeak-ng` with the system package manager first. Scheduled announcements also require one of `pw-play`, `paplay`, or `aplay` and use the audio session of the account running the calendar.
 
 The installer prefers the desktop's native folder browser and creates
 `Ponoma` beneath the selected location, defaulting to
@@ -210,7 +210,7 @@ hostname -I
 
 ## Windows PowerShell
 
-The installer installs eSpeak NG through WinGet if needed. If WinGet is unavailable, install the appropriate Windows MSI first. [eSpeak NG releases](https://github.com/espeak-ng/espeak-ng/releases)
+The installer installs eSpeak NG through WinGet if needed and checks that the executable is available before continuing. If WinGet is unavailable, install the appropriate Windows MSI first. [eSpeak NG releases](https://github.com/espeak-ng/espeak-ng/releases)
 
 ```powershell
 ./scripts/install_windows.ps1
@@ -243,6 +243,8 @@ or the selected port.
 ## Speech on macOS
 
 The macOS installer checks for the built-in `/usr/bin/say` and `/usr/bin/afplay` commands. If **Test Voice** reports that a voice is unavailable, download a matching voice in System Settings under **Accessibility** → **Read & Speak** (called **Spoken Content** on some macOS versions).
+
+In System language mode, Australian English (`en-AU`) uses Karen or Lee when the selected voice is installed. Ponoma falls back to another English voice when the Australian voice is unavailable.
 
 ## Archive Files and Copy Destinations
 

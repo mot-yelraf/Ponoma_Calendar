@@ -200,6 +200,56 @@ def test_linux_desktop_install_uses_system_gtk_and_webkit():
     assert 'gi.require_version("WebKit2", "4.1")' in script
 
 
+@pytest.mark.parametrize("scenario", ["installed", "missing", "apt-failed", "command-missing"])
+def test_linux_installer_installs_and_checks_espeak_ng(tmp_path, scenario):
+    script = Path("scripts/install_linux.sh").read_text(encoding="utf-8")
+    _, start, remainder = script.partition('if ! command -v espeak-ng')
+    check, end, _ = remainder.partition('\nif ! command -v pw-play')
+    assert start and end
+    apt_log = tmp_path / "apt.log"
+    apt = tmp_path / "apt-get"
+    apt.write_text(
+        '#!/bin/bash\n'
+        'printf "%s\\n" "$*" >> "$BD_TEST_APT_LOG"\n'
+        '[[ "$1" == install ]] || exit 0\n'
+        'case "$BD_TEST_SCENARIO" in\n'
+        '  missing) /bin/cp "$0" "$PATH/espeak-ng" ;;\n'
+        '  apt-failed) exit 1 ;;\n'
+        'esac\n',
+        encoding="utf-8",
+    )
+    apt.chmod(0o755)
+    sudo = tmp_path / "sudo"
+    sudo.write_text('#!/bin/bash\nexec "$@"\n', encoding="utf-8")
+    sudo.chmod(0o755)
+    if scenario == "installed":
+        (tmp_path / "espeak-ng").symlink_to(apt)
+
+    result = subprocess.run(
+        ["/bin/bash", "-euo", "pipefail", "-c", start + check],
+        capture_output=True, text=True,
+        env={"PATH": str(tmp_path), "BD_TEST_APT_LOG": str(apt_log), "BD_TEST_SCENARIO": scenario},
+    )
+    if scenario == "installed":
+        assert not apt_log.exists()
+    else:
+        assert apt_log.read_text(encoding="utf-8").splitlines() == ["update", "install -y espeak-ng"]
+    if scenario in {"apt-failed", "command-missing"}:
+        assert result.returncode == 1
+        assert "Could not install espeak-ng" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+
+
+def test_windows_installer_installs_and_checks_espeak_ng():
+    script = Path("scripts/install_windows.ps1").read_text(encoding="utf-8")
+    install = script.index('"Installing eSpeak NG with WinGet"')
+    assert 'if (-not (Test-ESpeakNG))' in script[:install]
+    assert 'if (-not (Test-ESpeakNG))' in script[install:]
+    assert '"install", "--id", "eSpeak-NG.eSpeak-NG", "--exact", "--source", "winget"' in script
+    assert '"--accept-package-agreements", "--accept-source-agreements"' in script
+
+
 def test_checkout_gui_launchers_can_use_installed_runtime():
     shell_launcher = Path("run_bd_calendar_gui.sh").read_text(encoding="utf-8")
     powershell_launcher = Path("run_bd_calendar_gui.ps1").read_text(encoding="utf-8")

@@ -3,13 +3,14 @@ from datetime import date, datetime, timedelta, timezone
 from importlib import import_module
 import json
 import multiprocessing
+import wave
 from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi.testclient import TestClient
 
 from biodynamic_calendar import BiodynamicConfig
-from biodynamic_calendar_app import announcements
+from biodynamic_calendar_app import announcements, speech
 from biodynamic_calendar_app.announcements import (
     Announcement,
     AnnouncementList,
@@ -70,6 +71,21 @@ def test_announcement_settings_round_trip_and_preserve_location_changes(tmp_path
                           headers={"Accept-Language": "fr-CA"})
     assert preview.headers["content-type"] == "audio/wav"
     assert preview.content == b"RIFF"
+
+
+def test_espeak_uses_155_words_per_minute(monkeypatch):
+    monkeypatch.setattr(speech.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(speech, "_espeak_executable", lambda: "espeak-ng")
+
+    def run(command, *, source):
+        assert command[command.index("-s") + 1] == "155"
+        with wave.open(command[command.index("-w") + 1], "wb") as clip:
+            clip.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
+            clip.writeframes(b"\x00\x00")
+
+    monkeypatch.setattr(speech, "_run", run)
+    locale = resolve_display_locale("english", None)
+    assert speech.render_speech("Voice test", locale, "female").startswith(b"RIFF")
 
 
 def test_schedule_matches_local_weekday_and_only_claims_repeated_hour_once(tmp_path):

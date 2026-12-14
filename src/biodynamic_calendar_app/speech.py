@@ -19,7 +19,11 @@ APPLE_VOICES = {
     "ar": {"ar_001": ((), ("Majed", "Maged")), "ar_SA": ((), ("Majed", "Maged"))},
     "de": {"de_DE": (("Anna", "Petra", "Flo"), ("Markus", "Yannick", "Eddy"))},
     "en": {"en_US": (("Samantha", "Victoria"), ("Reed", "Eddy", "Alex", "Fred")),
-           "en_GB": (("Serena", "Kate", "Flo"), ("Daniel", "Eddy"))},
+           "en_GB": (("Serena", "Kate", "Flo"), ("Daniel", "Eddy")),
+           "en_AU": (("Karen",), ("Lee",)),
+           "en_IE": (("Moira",), ()),
+           "en_IN": (("Tara",), ("Rishi", "Aman")),
+           "en_ZA": (("Tessa",), ())},
     "es": {"es_MX": (("Paulina", "Flo"), ("Juan", "Eddy")),
            "es_ES": (("Mónica", "Monica", "Flo"), ("Jorge", "Eddy"))},
     "fr": {"fr_CA": (("Amélie", "Amelie", "Flo"), ("Nicolas", "Eddy")),
@@ -39,13 +43,21 @@ ESPEAK_LANGUAGES = {
     "en-US": "en-us", "es-419": "es-419", "pt-BR": "pt-br", "zh-Hans-CN": "cmn",
 }
 ESPEAK_REGIONS = {
-    "en-GB": "en-gb", "es-ES": "es", "pt-PT": "pt-pt",
+    "en-029": "en-029", "en-GB": "en-gb", "es-ES": "es",
+    "fr-BE": "fr-be", "fr-CH": "fr-ch", "pt-PT": "pt-pt",
 }
+
+
+def _speech_region(locale: DisplayLocale) -> str:
+    language, *subtags = locale.region.split("-")
+    if language == locale.language.split("-")[0] and subtags and len(subtags[-1]) in (2, 3):
+        return f"{language}-{subtags[-1]}"
+    return locale.language
 
 
 def _espeak_language(locale: DisplayLocale) -> str:
     return ESPEAK_REGIONS.get(
-        locale.region, ESPEAK_LANGUAGES.get(locale.language, locale.language.split("-")[0]),
+        _speech_region(locale), ESPEAK_LANGUAGES.get(locale.language, locale.language.split("-")[0]),
     )
 
 
@@ -66,8 +78,7 @@ def _apple_voice(locale: DisplayLocale, voice: str) -> str:
         for name, region in re.findall(r"^(.+?)\s+([a-z]{2,3}_[A-Za-z0-9_]+)\s+#", listing, re.M)
     }
     regions = APPLE_VOICES[locale.language.split("-")[0]]
-    region_parts = locale.region.split("-")
-    preferred = f"{region_parts[0]}_{region_parts[-1]}"
+    preferred = _speech_region(locale).replace("-", "_")
     for region in sorted(regions, key=lambda tag: tag != preferred):
         for name in regions[region][voice == "male"]:
             if (region, name) in installed:
@@ -108,8 +119,10 @@ def render_speech(text: str, locale: DisplayLocale, voice: str) -> bytes:
                 raise RuntimeError("Install eSpeak NG on the calendar host to enable speech.")
             language = _espeak_language(locale)
             variant = "m2" if voice == "male" else "f2"
-            _run([executable, "-b", "1", "-v", f"{language}+{variant}", "-w", str(output), "--stdin"],
-                 source=text.encode("utf-8"))
+            _run([
+                executable, "-b", "1", "-v", f"{language}+{variant}",
+                "-s", "155", "-w", str(output), "--stdin",
+            ], source=text.encode("utf-8"))
         with wave.open(str(output), "rb") as clip:
             if not clip.readframes(1):
                 raise RuntimeError("The speech engine returned empty audio.")
