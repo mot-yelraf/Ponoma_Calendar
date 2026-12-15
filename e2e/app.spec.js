@@ -121,6 +121,9 @@ test('fills Settings after startup location detection and preserves manual edits
   await expect(page.getByLabel('Longitude')).toHaveValue('-104.99030');
   await expect(page.getByLabel('Timezone', { exact: true })).toHaveValue('America/Denver');
   await expect(page.locator('#dailySummary')).toContainText('Tend roots.');
+  await page.getByRole('dialog', { name: 'Settings' }).evaluate(async (dialog) => {
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+  });
   const fields = page.locator('#configForm .location-grid input');
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 844 });
