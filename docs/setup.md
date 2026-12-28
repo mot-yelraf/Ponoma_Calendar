@@ -242,7 +242,7 @@ or the selected port.
 
 ## Speech on macOS
 
-The macOS installer checks for the built-in `/usr/bin/say` and `/usr/bin/afplay` commands. If **Test Voice** reports that a voice is unavailable, download a matching voice in System Settings under **Accessibility** → **Read & Speak** (called **Spoken Content** on some macOS versions).
+The macOS installer checks for the built-in `/usr/bin/say` and `/usr/bin/afplay` commands. To add macOS voices, download them in System Settings under **Accessibility** → **Read & Speak** (called **Spoken Content** on some macOS versions). Ponoma also detects optional eSpeak NG installations on the host, including Homebrew installations. Reload Ponoma after installing voices to refresh the menu.
 
 In System language mode, Australian English (`en-AU`) uses Karen or Lee when the selected voice is installed. Ponoma falls back to another English voice when the Australian voice is unavailable.
 

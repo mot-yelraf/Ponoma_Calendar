@@ -690,7 +690,7 @@ test('localizes live calendar text and saves language in Language & Voice', asyn
     await frPage.getByRole('button', { name: 'Ouvrir les paramètres' }).click();
     await frPage.getByRole('tab', { name: 'Langue et voix' }).click();
     const languagePane = frPage.locator('[data-pane="language-voice"]');
-    const language = languagePane.getByLabel('Langue et région');
+    const language = languagePane.getByRole('combobox', { name: 'Langue d’affichage', exact: true });
     await expect(language).toHaveValue('system');
     expect(await languagePane.evaluate((pane) => pane.scrollWidth <= pane.clientWidth)).toBeTruthy();
     await language.selectOption('english');
@@ -703,6 +703,119 @@ test('localizes live calendar text and saves language in Language & Voice', asyn
     await setLanguageMode(initialMode);
     await Promise.all([french.close(), spanish.close(), arabic.close()]);
   }
+});
+
+test('highlights macOS voices and submits the selected engine for preview', async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      this.addEventListener('ended', () => { document.documentElement.dataset.voicePreviewEnded = 'true'; });
+      return start.apply(this, args);
+    };
+  });
+  await page.route((url) => url.pathname === '/', async (route) => {
+    const response = await route.fetch();
+    const html = (await response.text()).replace(
+      /(<select id="speechChoice"[^>]*>)[\s\S]*?(<\/select>)/,
+      `$1
+      <option value="display" data-label="Follow Display language" data-say="system-female english-female" data-espeak="system-female system-male english-female english-male">Follow Display language</option>
+      <option value="say:en-US" data-label="English — United States" data-say="system-female english-female" data-espeak="">English — United States</option>
+      <option value="espeak:en-US" data-label="English — United States" data-say="" data-espeak="system-female system-male english-female english-male">English — United States</option>
+      $2`,
+    );
+    await route.fulfill({ response, body: html });
+  });
+  const sampleRate = 8000;
+  const frames = sampleRate / 4;
+  const wav = Buffer.alloc(44 + frames * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(sampleRate, 24);
+  wav.writeUInt32LE(sampleRate * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(frames * 2, 40);
+  for (let frame = 0; frame < frames; frame++) {
+    wav.writeInt16LE(Math.round(1000 * Math.sin(2 * Math.PI * 440 * frame / sampleRate)), 44 + frame * 2);
+  }
+  await page.route('**/api/announcements/preview*', (route) => {
+    if (new URL(route.request().url()).searchParams.get('play_locally') === 'true') {
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ contentType: 'audio/wav', body: wav });
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open Settings' }).click();
+  await page.getByRole('tab', { name: 'Language & Voice' }).click();
+  await page.getByRole('dialog', { name: 'Settings' }).evaluate(async (dialog) => {
+    await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
+  });
+  const display = page.getByRole('combobox', { name: 'Display Language', exact: true });
+  const voice = page.getByRole('combobox', { name: 'Voice', exact: true });
+  const dialect = page.getByRole('combobox', { name: 'Speech Language and Dialect' });
+  const testVoice = page.getByRole('button', { name: 'Test Voice' });
+  const saveVoice = page.getByRole('button', { name: 'Save Language & Voice' });
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const displayBox = await display.boundingBox();
+    const voiceBox = await voice.boundingBox();
+    const dialectBox = await dialect.boundingBox();
+    expect([displayBox.height, voiceBox.height]).toEqual([dialectBox.height, dialectBox.height]);
+    if (width === 1280) {
+      expect([displayBox.y, voiceBox.y]).toEqual([dialectBox.y, dialectBox.y]);
+      expect(displayBox.x + displayBox.width).toBeLessThan(voiceBox.x);
+      expect(voiceBox.x + voiceBox.width).toBeLessThan(dialectBox.x);
+    } else {
+      expect(displayBox.y).toBeLessThan(voiceBox.y);
+      expect(voiceBox.y).toBeLessThan(dialectBox.y);
+    }
+    for (const button of [testVoice, saveVoice]) {
+      const box = await button.boundingBox();
+      expect(box.y).toBeGreaterThan(dialectBox.y + dialectBox.height);
+      expect(box.x).toBeGreaterThanOrEqual(dialectBox.x - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(dialectBox.x + dialectBox.width + 1);
+    }
+  }
+  await expect(voice.locator('option')).toHaveText(['Female', 'Male']);
+  await expect(voice).toHaveValue('female');
+  await voice.selectOption('female');
+  await dialect.selectOption('say:en-US');
+  await expect(dialect).toHaveCSS('background-color', 'rgb(220, 239, 220)');
+  await expect(dialect.locator('option:checked')).toHaveText('English — United States · macOS say');
+  await expect(dialect.locator('option:checked')).toHaveCSS('background-color', 'rgb(220, 239, 220)');
+  await voice.selectOption('male');
+  await expect(dialect.locator('option[value="say:en-US"]')).toHaveJSProperty('disabled', true);
+  await expect(dialect).toHaveValue('display');
+  await dialect.selectOption('espeak:en-US');
+  await expect(dialect).not.toHaveClass(/macos-say-available/);
+  const preview = page.waitForRequest('**/api/announcements/preview');
+  await testVoice.click();
+  expect((await preview).postDataJSON()).toEqual({
+    language_mode: await display.inputValue(), voice: 'male', speech_choice: 'espeak:en-US',
+  });
+  await expect(page.locator('#status')).toHaveText('Playing voice preview.');
+  await expect(page.locator('html')).toHaveAttribute('data-voice-preview-ended', 'true');
+  await page.evaluate(() => Reflect.set(window, 'pywebview', { api: {} }));
+  const desktopPreview = page.waitForRequest('**/api/announcements/preview?play_locally=true');
+  await testVoice.click();
+  expect((await desktopPreview).postDataJSON()).toMatchObject({ voice: 'male', speech_choice: 'espeak:en-US' });
+  await expect(page.locator('#status')).toHaveText('Voice preview finished.');
+  await page.route('**/api/language', async (route) => {
+    await route.fulfill({ json: { ok: true, ...route.request().postDataJSON() } });
+  });
+  await saveVoice.click();
+  await expect(page.locator('#status')).toHaveText('Language and voice saved.');
+  await page.getByRole('button', { name: 'Close Settings' }).click();
+  await page.getByRole('button', { name: 'Open Settings' }).click();
+  await page.getByRole('tab', { name: 'Language & Voice' }).click();
+  await expect(dialect).toHaveValue('espeak:en-US');
+  await expect(voice).toHaveValue('male');
 });
 
 test('creates and edits announcements in Language & Voice on mobile', async ({ page }) => {
@@ -738,13 +851,10 @@ test('creates and edits announcements in Language & Voice on mobile', async ({ p
   await megaphone.evaluate((button) => button.click());
   expect(playRequests).toBe(0);
   await page.getByRole('button', { name: 'Open Settings' }).click();
-  await expect(page.locator('[data-pane="location"]').getByLabel('Language & Region')).toHaveCount(0);
+  await expect(page.locator('[data-pane="location"]').getByLabel('Display Language')).toHaveCount(0);
   await page.getByRole('tab', { name: 'Language & Voice' }).click();
   const pane = page.locator('[data-pane="language-voice"]');
-  const language = await pane.getByRole('combobox', { name: 'Language & Region' }).boundingBox();
-  const voice = await pane.getByRole('combobox', { name: 'Voice', exact: true }).boundingBox();
-  expect(language.y).toBe(voice.y);
-  expect(language.x + language.width).toBeLessThan(voice.x);
+  await expect(pane.getByRole('combobox', { name: 'Display Language', exact: true })).toBeVisible();
   await pane.getByRole('button', { name: 'Add Announcement' }).click();
   const first = pane.locator('#announcementList .announcement-card').first();
   const firstEnabled = first.getByLabel('Enabled');

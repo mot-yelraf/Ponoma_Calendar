@@ -61,13 +61,13 @@ def test_announcement_settings_round_trip_and_preserve_location_changes(tmp_path
     assert client.put("/api/announcements", json={"announcements": [first, first]}).status_code == 422
     assert store.load_announcement_settings()[1] == rules
 
-    def render(text, display, voice):
-        assert text == "Voici la voix du calendrier biodynamique."
-        assert (display.region, voice) == ("fr-CA", "female")
+    def render(text, display, voice, choice):
+        assert text == "This is Ponoma, your biodynamic calendar"
+        assert (display.region, voice, choice) == ("en-US", "female", "display")
         return b"RIFF"
 
     monkeypatch.setattr(app_module, "render_speech", render)
-    preview = client.post("/api/announcements/preview", json={"language_mode": "system", "voice": "female"},
+    preview = client.post("/api/announcements/preview", json={"language_mode": "english", "voice": "female"},
                           headers={"Accept-Language": "fr-CA"})
     assert preview.headers["content-type"] == "audio/wav"
     assert preview.content == b"RIFF"
@@ -76,6 +76,7 @@ def test_announcement_settings_round_trip_and_preserve_location_changes(tmp_path
 def test_espeak_uses_155_words_per_minute(monkeypatch):
     monkeypatch.setattr(speech.platform, "system", lambda: "Linux")
     monkeypatch.setattr(speech, "_espeak_executable", lambda: "espeak-ng")
+    monkeypatch.setattr(speech, "_espeak_inventory", lambda _: {"en-us": "gmw/en-US"})
 
     def run(command, *, source):
         assert command[command.index("-s") + 1] == "155"
@@ -86,6 +87,89 @@ def test_espeak_uses_155_words_per_minute(monkeypatch):
     monkeypatch.setattr(speech, "_run", run)
     locale = resolve_display_locale("english", None)
     assert speech.render_speech("Voice test", locale, "female").startswith(b"RIFF")
+
+
+@pytest.mark.parametrize("system", ["Darwin", "Linux", "Windows"])
+def test_voice_choices_use_host_inventory(tmp_path, monkeypatch, system):
+    monkeypatch.setattr(speech.platform, "system", lambda: system)
+    monkeypatch.setattr(speech, "_apple_inventory", lambda: {("en_US", "Samantha"): "Samantha"})
+    monkeypatch.setattr(speech, "_espeak_executable", lambda: "espeak-ng")
+    monkeypatch.setattr(speech, "_espeak_inventory", lambda _: {"en-us": "gmw/en-US", "fr-fr": "roa/fr"})
+    store = ConfigStore(tmp_path)
+    client = TestClient(app_module.create_app(store))
+    page = client.get("/", headers={"Accept-Language": "en-US"}).text
+    assert ('value="say:en-US"' in page) == (system == "Darwin")
+    assert 'value="espeak:en-US"' in page
+    assert 'value="espeak:fr-FR"' in page
+    assert 'value="espeak:fr-BE"' not in page
+    say = {"language_mode": "english", "voice": "female", "speech_choice": "say:en-US"}
+    assert client.post("/api/language", json=say).status_code == (200 if system == "Darwin" else 422)
+    assert client.post("/api/language", json={**say, "voice": "male"}).status_code == 422
+    espeak = {**say, "speech_choice": "espeak:fr-FR"}
+    result = client.post("/api/language", json=espeak).json()
+    assert (result["language_mode"], result["speech_choice"]) == ("english", "espeak:fr-FR")
+    assert client.post("/api/language", json={**say, "speech_choice": "say:invalid"}).status_code == 422
+    voice, _ = ConfigStore(tmp_path).load_announcement_settings()
+    assert voice.speech_choice == "espeak:fr-FR"
+    assert voice.display_locale("english").region == "fr-FR"
+
+    def render(text, display, voice, choice):
+        assert text == "Voici Ponoma, votre calendrier biodynamique."
+        assert (display.region, voice, choice) == ("fr-FR", "female", "espeak:fr-FR")
+        return b"RIFF"
+
+    monkeypatch.setattr(app_module, "render_speech", render)
+    assert client.post("/api/announcements/preview", json=espeak).content == b"RIFF"
+
+
+def test_desktop_voice_preview_plays_on_the_host(tmp_path, monkeypatch):
+    app = app_module.create_app(ConfigStore(tmp_path))
+    played = []
+
+    def render(text, display, voice, choice):
+        assert text == "This is Ponoma, your biodynamic calendar"
+        assert (display.language, voice, choice) == ("en-US", "male", "say:en-US")
+        return b"RIFF"
+
+    async def play(audio):
+        played.append(audio)
+
+    monkeypatch.setattr(app_module, "render_speech", render)
+    monkeypatch.setattr(app_module, "play_on_host", play)
+    preview = "/api/announcements/preview?play_locally=true"
+    body = {"language_mode": "english", "voice": "male", "speech_choice": "say:en-US"}
+    assert TestClient(app, client=("192.0.2.1", 50000)).post(preview, json=body).status_code == 403
+    assert played == []
+    assert TestClient(app, client=("127.0.0.1", 50000)).post(preview, json=body).status_code == 204
+    assert played == [b"RIFF"]
+
+
+@pytest.mark.parametrize(("choice", "say_fails", "expected"), [
+    ("say:en-US", False, ["/usr/bin/say"]),
+    ("espeak:en-US", False, ["espeak-ng"]),
+    ("display", True, ["/usr/bin/say", "espeak-ng"]),
+])
+def test_mac_voice_engines_render_the_selected_backend(monkeypatch, choice, say_fails, expected):
+    monkeypatch.setattr(speech.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(speech, "_apple_inventory", lambda: {("en_US", "Samantha"): "Samantha"})
+    monkeypatch.setattr(speech, "_espeak_executable", lambda: "espeak-ng")
+    monkeypatch.setattr(speech, "_espeak_inventory", lambda _: {"en-us": "gmw/en-US"})
+    engines = []
+
+    def run(command, *, source):
+        engine = command[0]
+        engines.append(engine)
+        if engine == "/usr/bin/say" and say_fails:
+            raise RuntimeError("Voice could not start")
+        flag = "-o" if engine == "/usr/bin/say" else "-w"
+        with wave.open(command[command.index(flag) + 1], "wb") as clip:
+            clip.setparams((1, 2, 22050, 0, "NONE", "not compressed"))
+            clip.writeframes(b"\x00\x00")
+
+    monkeypatch.setattr(speech, "_run", run)
+    locale = resolve_display_locale("english", "")
+    assert speech.render_speech("Voice test", locale, "female", choice).startswith(b"RIFF")
+    assert engines == expected
 
 
 def test_schedule_matches_local_weekday_and_only_claims_repeated_hour_once(tmp_path):
@@ -235,7 +319,7 @@ def test_compose_selected_calendar_artifacts_and_use_summary_without_user_data(m
 def test_scheduler_plays_due_rule_through_host_player(tmp_path, monkeypatch, schedule):
     store = ConfigStore(tmp_path)
     store.save(CONFIG)
-    store.save_language_mode("english", voice=VoiceSettings(voice="male"))
+    store.save_language_mode("english", voice=VoiceSettings(voice="male", speech_choice="espeak:fr-FR"))
     scheduled_day = date(2026, 11, 1)
     local_now = (datetime(2026, 11, 1, 8, 30, tzinfo=timezone.utc) if schedule == "time"
                  else local_sun_events(scheduled_day, CONFIG)[schedule].astimezone(timezone.utc))
@@ -249,11 +333,12 @@ def test_scheduler_plays_due_rule_through_host_player(tmp_path, monkeypatch, sch
             return local_now.astimezone(tz)
 
     def compose(rule, config, day, display):
-        assert (rule, config, day, display.language) == (matching, CONFIG, scheduled_day, "en-US")
-        return "Moon Phase: Full Moon."
+        assert (rule, config, day, display.region) == (matching, CONFIG, scheduled_day, "fr-FR")
+        return "Phase de la lune : pleine lune."
 
-    def render(text, display, voice):
-        assert (text, display.language, voice) == ("Moon Phase: Full Moon.", "en-US", "male")
+    def render(text, display, voice, choice):
+        assert text == "Phase de la lune : pleine lune."
+        assert (display.region, voice, choice) == ("fr-FR", "male", "espeak:fr-FR")
         return b"RIFF"
 
     async def run():
@@ -310,6 +395,8 @@ def test_manual_playback_queues_enabled_rules_in_saved_order(tmp_path, monkeypat
     with TestClient(app) as client:
         path = "/api/announcements/play"
         assert client.post(path).status_code == 415
+        assert client.post(path, json={}).json()["error"] == "no_enabled_announcements"
+        store.save_language_mode("english", voice=VoiceSettings(voice="none"))
         assert client.post(path, json={}).json()["error"] == "voice_off"
         store.save_language_mode("english", voice=VoiceSettings(voice="male"))
         assert client.post(path, json={}).json()["error"] == "no_enabled_announcements"
