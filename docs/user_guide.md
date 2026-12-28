@@ -204,6 +204,10 @@ Select **Settings** in the header. Each pane saves independently. A save in one 
 
 Latitude, longitude, and timezone must describe the same place. An incorrect timezone can shift day boundaries, event times, month selection, and the meaning of "today" even when the coordinates are correct.
 
+Enter **Typical first frost** and **Typical last frost** as optional `MM-DD` values. Ponoma uses the pair as an annual frost season, including ranges that cross New Year. Clear either date to remove the seasonal frost caution. Actual overnight frost risk still depends on local conditions.
+
+Garden hints use the local calendar season and daylight. In winter, general hints favor planning, checking stored produce, or tending workable compost. At 33° north or south and beyond, days with less than 10 hours of daylight also favor planning and checks on established crops. Known crop stages and protected crops can still get specific guidance. Select **No seasonal labels** under **Garden seasons** if the calendar seasons are a poor fit for your garden.
+
 At startup, the server uses IP geolocation when there is no manually saved location. If detection succeeds after the page opens, Settings fills in the fields automatically while preserving any edits in progress. IP-based results are approximate. A manually saved location takes precedence on future starts.
 
 ### Language & Voice
@@ -251,7 +255,7 @@ All weekly ZIPs stay available locally. The **Data** pane shows which archives P
 
 Choose one seasonal valley:
 
-- **Automatic** follows the configured location's current calendar season.
+- **Automatic** follows the garden’s local date and hemisphere. For example, it shows Summer in New Zealand in December and Winter in the Northern Hemisphere.
 - **Spring**, **Summer**, **Autumn**, and **Winter** keep a fixed valley background.
 
 ### Custom Themes

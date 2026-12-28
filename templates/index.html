@@ -369,6 +369,17 @@
                 <label>{{ t("Latitude") }}<input name="latitude" type="number" min="-90" max="90" step="0.00001" value="{{ '%.5f'|format(config.latitude) if config else '' }}" required></label>
                 <label>{{ t("Longitude") }}<input name="longitude" type="number" min="-180" max="180" step="0.00001" value="{{ '%.5f'|format(config.longitude) if config else '' }}" required></label>
               </div>
+              <div class="settings-field-grid garden-location-grid">
+                <label>{{ t("Typical first frost") }}<input name="first_frost" type="text" placeholder="MM-DD" maxlength="5" pattern="[0-9]{2}-[0-9]{2}" aria-describedby="frostDateHelp" value="{{ config.first_frost if config else '' }}"></label>
+                <label>{{ t("Typical last frost") }}<input name="last_frost" type="text" placeholder="MM-DD" maxlength="5" pattern="[0-9]{2}-[0-9]{2}" aria-describedby="frostDateHelp" value="{{ config.last_frost if config else '' }}"></label>
+                <label>{{ t("Garden seasons") }}
+                  <select name="season_mode">
+                    <option value="auto" {% if not config or config.season_mode == 'auto' %}selected{% endif %}>{{ t("Automatic") }}</option>
+                    <option value="neutral" {% if config and config.season_mode == 'neutral' %}selected{% endif %}>{{ t("No seasonal labels") }}</option>
+                  </select>
+                </label>
+              </div>
+              <p id="frostDateHelp" class="garden-location-help">{{ t("Frost dates are optional. Enter both as MM-DD to mark the typical frost season each year.") }}</p>
               <div class="settings-pane-actions">
                 <button type="button" id="resetLocationBtn" class="secondary-btn"><span class="button-label">{{ t("Detect Location") }}</span><span class="button-spinner" aria-hidden="true"></span></button>
                 <button type="submit" id="saveLocationBtn"><span class="button-label">{{ t("Save Location") }}</span><span class="button-spinner" aria-hidden="true"></span></button>

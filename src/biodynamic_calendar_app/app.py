@@ -10,6 +10,7 @@ import wave
 import tomllib
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import asdict, replace
 from datetime import date, datetime, timezone
 from importlib import metadata
 from pathlib import Path
@@ -30,6 +31,7 @@ from biodynamic_calendar import (
     get_biodynamic_payload,
 )
 from biodynamic_calendar.core import _daily_summary_sections
+from biodynamic_calendar.garden import meteorological_season
 from biodynamic_calendar.summary_messages import render_summary
 
 from .announcements import (
@@ -74,6 +76,9 @@ class ConfigRequest(BaseModel):
     latitude: Any = None
     longitude: Any = None
     timezone_name: Any = ""
+    first_frost: Any = ""
+    last_frost: Any = ""
+    season_mode: Any = "auto"
 
 
 class AppearanceRequest(BaseModel):
@@ -148,11 +153,7 @@ def _project_version() -> str:
 
 
 def _config_payload(config: BiodynamicConfig, location: DetectedLocation | None = None) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "latitude": float(config.latitude),
-        "longitude": float(config.longitude),
-        "timezone_name": str(config.timezone_name),
-    }
+    payload = asdict(config)
     if location is not None:
         payload.update(
             {
@@ -217,14 +218,10 @@ def _appearance_theme(
     return theme_manager.normalize_selection(selected) if theme_manager is not None else selected
 
 
-def _season_for_month(month: int) -> str:
-    if month in {3, 4, 5}:
-        return "spring"
-    if month in {6, 7, 8}:
-        return "summer"
-    if month in {9, 10, 11}:
-        return "autumn"
-    return "winter"
+def _automatic_theme(config: BiodynamicConfig | None) -> str:
+    if config is None:
+        return meteorological_season(datetime.now().month, 0).lower()
+    return meteorological_season(_local_date(config).month, config.latitude).lower()
 
 
 def _local_date(config: BiodynamicConfig):
@@ -234,8 +231,8 @@ def _local_date(config: BiodynamicConfig):
 def _config_task_key(config: BiodynamicConfig) -> str:
     return ":".join(
         (
-            str(round(float(config.latitude), 4)),
-            str(round(float(config.longitude), 4)),
+            str(round(float(config.latitude), 6)),
+            str(round(float(config.longitude), 6)),
             str(config.timezone_name),
         )
     )
@@ -251,12 +248,14 @@ def _daily_summary_cache_key(
     *,
     crop_stage: str,
     plantings: list[dict[str, object]],
+    config: BiodynamicConfig,
 ) -> str:
     inputs = {
         "crop_stage": str(crop_stage or ""),
         "plantings": plantings,
+        "garden": (config.first_frost, config.last_frost, config.season_mode),
     }
-    return f"daily-summary:v4:{summary_date.isoformat()}:{_cache_digest(inputs)}"
+    return f"daily-summary:v5:{summary_date.isoformat()}:{_cache_digest(inputs)}"
 
 
 def _cached_calendar_payload(
@@ -386,7 +385,14 @@ def _valid_manual_config(body: dict[str, object]) -> tuple[BiodynamicConfig | No
         ZoneInfo(tz_name)
     except Exception:
         return None, "Timezone must be a valid IANA timezone."
-    return BiodynamicConfig(latitude=lat, longitude=lon, timezone_name=tz_name), ""
+    try:
+        return BiodynamicConfig(
+            latitude=lat, longitude=lon, timezone_name=tz_name,
+            first_frost=body.get("first_frost", ""), last_frost=body.get("last_frost", ""),
+            season_mode=body.get("season_mode", "auto"),
+        ), ""
+    except ValueError as exc:
+        return None, str(exc)
 
 
 async def _bootstrap_astral_location(
@@ -538,11 +544,7 @@ def create_app(
         selected_date_loader = getattr(app_store, "load_selected_date_announcement", None)
         config = app_store.load()
         appearance_theme = _appearance_theme(active_theme_manager, app_store)
-        try:
-            local_month = datetime.now(ZoneInfo(config.timezone_name)).month if config else datetime.now().month
-        except Exception:
-            local_month = datetime.now().month
-        automatic_theme = _season_for_month(local_month)
+        automatic_theme = _automatic_theme(config)
         appearance_style_values = active_theme_manager.style_values(appearance_theme)
         resolved_theme = (
             "custom"
@@ -625,6 +627,7 @@ def create_app(
         payload["notes"] = app_store.load_notes()
         payload["plantings"] = _load_plantings(app_store)
         payload["location"] = _location_payload(location)
+        payload["automatic_theme"] = _automatic_theme(config)
         return JSONResponse(payload)
 
     @app.get("/api/calendar-range", response_class=JSONResponse)
@@ -676,16 +679,19 @@ def create_app(
         except Exception:
             return JSONResponse({"error": "invalid_day"}, status_code=400)
         plantings = _load_plantings(app_store)
-        cache_key = _daily_summary_cache_key(summary_date, crop_stage=crop_stage or "", plantings=plantings)
+        cache_key = _daily_summary_cache_key(
+            summary_date, crop_stage=crop_stage or "", plantings=plantings, config=config,
+        )
 
         def build_summary():
+            sun = selected_day_sun(summary_date, config)
             sections = _daily_summary_sections(
-                summary_date, config=config, crop_stage=crop_stage or None, plantings=plantings,
+                summary_date, config=config, crop_stage=crop_stage or None, plantings=plantings, sun=sun,
             )
             return {
                 "ok": True,
                 "date": summary_date.isoformat(),
-                "sun": selected_day_sun(summary_date, config),
+                "sun": sun,
                 "summary": render_summary(sections),
                 "summary_sections": jsonable_encoder(sections),
             }
@@ -721,6 +727,13 @@ def create_app(
             return JSONResponse({"ok": True, "config": _config_payload(detected.config, detected), "location": _location_payload(detected)})
         if config is None:
             return JSONResponse({"error": "invalid_config", "reason": error}, status_code=400)
+        missing = {"first_frost", "last_frost", "season_mode"} - body.model_fields_set
+        if missing:
+            current = await asyncio.to_thread(app_store.load)
+            if current and (current.latitude, current.longitude, current.timezone_name) == (
+                config.latitude, config.longitude, config.timezone_name,
+            ):
+                config = replace(config, **{key: getattr(current, key) for key in missing})
         app_store.save(config, source="manual")
         archives.notify_data_changed()
         location = DetectedLocation(config=config, source="manual")
@@ -887,13 +900,8 @@ def create_app(
         if requested not in APPEARANCE_THEMES and active_theme_manager.resolve(requested) is None:
             return JSONResponse({"error": "invalid_theme"}, status_code=422)
         normalized = saver(requested)
-        config = app_store.load()
-        try:
-            local_month = datetime.now(ZoneInfo(config.timezone_name)).month if config else datetime.now().month
-        except Exception:
-            local_month = datetime.now().month
         style_values = active_theme_manager.style_values(normalized)
-        resolved = "custom" if style_values else _season_for_month(local_month) if normalized == "auto" else normalized
+        resolved = "custom" if style_values else _automatic_theme(app_store.load()) if normalized == "auto" else normalized
         return JSONResponse(
             {
                 "ok": True,

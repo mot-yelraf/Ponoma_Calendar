@@ -164,7 +164,7 @@ def test_daily_summary_endpoint_reuses_disk_cache_after_restart(monkeypatch, tmp
     store.save(CFG)
     calls: list[date] = []
 
-    def fake_summary(summary_date, *, config, crop_stage=None, plantings=None):
+    def fake_summary(summary_date, *, config, crop_stage=None, plantings=None, sun=None):
         calls.append(summary_date)
         return [["Biodynamic Hints", f"Suggestion: {summary_date.isoformat()}"]]
 
@@ -381,7 +381,7 @@ def test_bd_hint_month_request_budget_is_bounded(monkeypatch):
     app_module = import_module("biodynamic_calendar_app.app")
     calls: list[date] = []
 
-    def fake_summary(summary_date, *, config, crop_stage=None, plantings=None):
+    def fake_summary(summary_date, *, config, crop_stage=None, plantings=None, sun=None):
         calls.append(summary_date)
         assert plantings and plantings[0]["name"] == "Tomato"
         return [["Biodynamic Hints", f"Suggestion: {summary_date.isoformat()}"]]

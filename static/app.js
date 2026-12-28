@@ -1057,6 +1057,7 @@ async function loadCalendar(monthKey = "", preferredDate = "", options = {}) {
     const recoveredLocation = state.payload?.reason === "config_missing" && payload.ok;
     state.payload = payload;
     if (payload.ok) state.currentDate = currentDateKey();
+    refreshAutomaticTheme(payload.automatic_theme);
     if (payload.location?.ok) applyConfigToForm(payload.location, { preserveDraft: true });
     if (Array.isArray(payload.plantings)) state.plantings = payload.plantings;
     state.month = monthKeyForPayload(payload) || requestMonth || currentMonthKey();
@@ -1731,6 +1732,7 @@ customThemeAddImage.type = "button";
 customThemeAddImage.className = "secondary-btn custom-theme-row-action";
 customThemeAddImage.textContent = t("Add Image");
 let savedThemePreference = document.body.dataset.themePreference || "auto";
+let appliedThemePreference = savedThemePreference;
 let savedResolvedTheme = Array.from(document.body.classList).find((name) => name.startsWith("theme-"))?.slice(6) || "spring";
 let sceneryReturnFocus = null;
 let customThemeReturnFocus = null;
@@ -1781,6 +1783,7 @@ function clearCustomThemeStyle() {
 }
 
 function applySeasonTheme(theme) {
+  appliedThemePreference = theme;
   const customStyle = customThemeStyle(theme);
   const resolved = customStyle
     ? "custom"
@@ -1794,6 +1797,15 @@ function applySeasonTheme(theme) {
     Object.entries(customStyle).forEach(([property, value]) => document.body.style.setProperty(property, value));
   }
   return resolved;
+}
+
+function refreshAutomaticTheme(theme) {
+  if (!theme || theme === document.body.dataset.automaticTheme) return;
+  document.body.dataset.automaticTheme = theme;
+  if (appliedThemePreference === "auto") {
+    const resolved = applySeasonTheme("auto");
+    if (document.body.classList.contains("scenery-mode")) syncSceneryControls("auto", resolved);
+  }
 }
 
 function seasonLabel(theme) {
@@ -2226,16 +2238,25 @@ function applyConfigToForm(config, { preserveDraft = false } = {}) {
   if (!form || !config || !Number.isFinite(config.latitude) || !Number.isFinite(config.longitude) || !config.timezone_name) {
     return;
   }
-  const { latitude, longitude, timezone_name: timezone } = form.elements;
-  const fields = [latitude, longitude, timezone];
-  if (preserveDraft && fields.some((field) => field.value !== field.defaultValue || field.validity.badInput)) {
+  const { latitude, longitude, timezone_name: timezone, first_frost, last_frost, season_mode } = form.elements;
+  const fields = [latitude, longitude, timezone, first_frost, last_frost];
+  if (preserveDraft && (
+    fields.some((field) => field.value !== field.defaultValue || field.validity.badInput) ||
+    !season_mode.selectedOptions[0]?.defaultSelected
+  )) {
     return;
   }
-  const values = [config.latitude.toFixed(5), config.longitude.toFixed(5), config.timezone_name];
+  const values = [
+    config.latitude.toFixed(5), config.longitude.toFixed(5), config.timezone_name,
+    config.first_frost ?? "", config.last_frost ?? "",
+  ];
   for (const [index, field] of fields.entries()) {
     field.defaultValue = values[index];
     field.value = values[index];
   }
+  const season = config.season_mode ?? "auto";
+  for (const option of season_mode.options) option.defaultSelected = option.value === season;
+  season_mode.value = season;
 }
 
 function setLocationBusy(activeButton, busy) {

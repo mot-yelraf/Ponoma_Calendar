@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 import json
 import logging
@@ -21,6 +21,7 @@ from pydantic import ValidationError
 
 from biodynamic_calendar import BiodynamicConfig
 from biodynamic_calendar.core import CALCULATION_IMPLEMENTATION_VERSION
+from biodynamic_calendar.garden import normalize_frost_date
 from .announcements import Announcement, AnnouncementList, VoiceSettings
 from .localization import normalize_language_mode
 from .theme_manager import is_custom_theme_selection
@@ -141,6 +142,9 @@ class DetectedLocation:
                     "latitude": float(self.config.latitude),
                     "longitude": float(self.config.longitude),
                     "timezone_name": str(self.config.timezone_name),
+                    "first_frost": self.config.first_frost,
+                    "last_frost": self.config.last_frost,
+                    "season_mode": self.config.season_mode,
                     "lat": float(self.config.latitude),
                     "lon": float(self.config.longitude),
                     "tz": str(self.config.timezone_name),
@@ -225,6 +229,18 @@ def _config_from_values(lat_value: object, lon_value: object, tz_value: object) 
     if not _valid_lat_lon(lat, lon) or tz_name is None:
         return None
     return BiodynamicConfig(latitude=float(lat), longitude=float(lon), timezone_name=tz_name)
+
+
+def _with_saved_garden(config: BiodynamicConfig, raw: dict[str, object]) -> BiodynamicConfig:
+    if _raw_calendar_cache_location(raw) != _calendar_cache_location(config):
+        return config
+    frost_dates = {}
+    for key in ("first_frost", "last_frost"):
+        try:
+            frost_dates[key] = normalize_frost_date(raw.get(key))
+        except ValueError:
+            LOGGER.warning("Ignoring invalid saved %s date", key)
+    return replace(config, **frost_dates, season_mode="neutral" if raw.get("season_mode") == "neutral" else "auto")
 
 
 def _system_timezone_name() -> str | None:
@@ -371,7 +387,7 @@ def _resolve_location_from_raw(
             return DetectedLocation(config=None, source="none", error="saved location has an invalid timezone")
         source = "ip_cached" if cfg_source == "ip" else "manual"
         provider = cfg_provider if cfg_source == "ip" else ""
-        return DetectedLocation(config=config, source=source, provider=provider, altitude=cfg_altitude)
+        return DetectedLocation(config=_with_saved_garden(config, raw), source=source, provider=provider, altitude=cfg_altitude)
 
     if not auto_ip:
         return DetectedLocation(config=None, source="none", error="Astral.AUTO_IP is disabled", altitude=cfg_altitude)
@@ -380,7 +396,7 @@ def _resolve_location_from_raw(
         detected = _detect_location_from_ip(timeout_sec=timeout_sec, timezone_fallback=resolved_tz)
         if detected.config is not None:
             return DetectedLocation(
-                config=detected.config,
+                config=_with_saved_garden(detected.config, raw),
                 source="ip",
                 provider=detected.provider,
                 altitude=cfg_altitude,
@@ -392,7 +408,7 @@ def _resolve_location_from_raw(
         config = _config_from_values(cfg_lat, cfg_lon, resolved_tz)
         if config is not None:
             return DetectedLocation(
-                config=config,
+                config=_with_saved_garden(config, raw),
                 source="ip_cached",
                 provider=cfg_provider,
                 error=detected.error,
@@ -924,6 +940,7 @@ class ConfigStore:
             if sensorius is not None and sensorius.config is not None:
                 detected = sensorius
         if detected.config is not None:
+            detected = replace(detected, config=_with_saved_garden(detected.config, self._read_raw_config() or {}))
             self.save_detected_location(detected)
         return detected
 
@@ -1130,7 +1147,7 @@ class SensoriusSQLiteStore(ConfigStore):
     def load_location(self) -> DetectedLocation | None:
         sensorius = _detect_location_from_sensorius_settings()
         if sensorius is not None and sensorius.config is not None:
-            return sensorius
+            return replace(sensorius, config=_with_saved_garden(sensorius.config, self._read_raw_config() or {}))
         return super().load_location()
 
     def save(

@@ -16,7 +16,9 @@ import threading
 import time as time_mod
 from zoneinfo import ZoneInfo
 
+from .garden import garden_day, normalize_frost_date
 from .hints import _GROUNDING_REMINDER, _hint_lines_for_day, _truthy, _hint_messages_for_day
+from .sun import elapsed_daylight_minutes, selected_day_sun
 from .summary_messages import SummaryMessage as Message, SummaryValue as Value, render_summary
 
 
@@ -41,6 +43,9 @@ class BiodynamicConfig:
     latitude: float
     longitude: float
     timezone_name: str
+    first_frost: str = ""
+    last_frost: str = ""
+    season_mode: str = "auto"
 
     def __post_init__(self) -> None:
         latitude = float(self.latitude)
@@ -57,10 +62,14 @@ class BiodynamicConfig:
         object.__setattr__(self, "latitude", latitude)
         object.__setattr__(self, "longitude", longitude)
         object.__setattr__(self, "timezone_name", timezone_name)
+        object.__setattr__(self, "first_frost", normalize_frost_date(self.first_frost))
+        object.__setattr__(self, "last_frost", normalize_frost_date(self.last_frost))
+        if self.season_mode not in ("auto", "neutral"):
+            raise ValueError("Choose a valid garden season mode.")
 
 
 # Increment when persisted calendar or daily-summary calculation output changes.
-CALCULATION_IMPLEMENTATION_VERSION = 8
+CALCULATION_IMPLEMENTATION_VERSION = 9
 
 
 @dataclass(frozen=True)
@@ -690,10 +699,8 @@ def _cosmic_attributes(
             "at": season_times[0].utc_datetime().astimezone(summary_local.tzinfo).isoformat(),
         }
     tomorrow_sun = _astral_sun(obs, date=summary_local.date() + timedelta(days=1), tzinfo=summary_local.tzinfo)
-    daylight_minutes = round((sunset - sunrise).total_seconds() / 60.0)
-    tomorrow_daylight_minutes = round(
-        (tomorrow_sun["sunset"] - tomorrow_sun["sunrise"]).total_seconds() / 60.0
-    )
+    daylight_minutes = elapsed_daylight_minutes(sunrise, sunset)
+    tomorrow_daylight_minutes = elapsed_daylight_minutes(tomorrow_sun["sunrise"], tomorrow_sun["sunset"])
 
     return {
         "planetary_aspects": aspects,
@@ -1952,6 +1959,7 @@ def _daily_summary_sections(
     plantings: list[dict[str, object]] | None = None,
     astral: dict[str, object] | None = None,
     guidance_only: bool = False,
+    sun: dict[str, str | int | None] | None = None,
 ) -> list[list[str | Message]]:
     resolved = _require_config(config)
     payload = get_biodynamic_payload(summary_date, config=resolved)
@@ -1960,8 +1968,15 @@ def _daily_summary_sections(
         None,
     )
 
+    if sun is None:
+        sun = selected_day_sun(summary_date, resolved)
+    minutes = sun.get("daylight_minutes")
+    garden = garden_day(
+        summary_date, resolved.latitude, minutes if isinstance(minutes, int) else None,
+        first_frost=resolved.first_frost, last_frost=resolved.last_frost, season_mode=resolved.season_mode,
+    )
     guidance = _hint_messages_for_day(
-        biodynamic_day, crop_stage=crop_stage, plant_state=plant_state, plantings=plantings,
+        biodynamic_day, crop_stage=crop_stage, plant_state=plant_state, plantings=plantings, garden=garden,
     )
     if guidance_only:
         return [guidance]
