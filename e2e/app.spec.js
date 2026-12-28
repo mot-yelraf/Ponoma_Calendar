@@ -96,15 +96,27 @@ test('fills Settings after startup location detection and preserves manual edits
   await page.clock.install({ time: new Date('2026-09-15T16:00:00Z') });
   let ready = false;
   let calendarRequests = 0;
+  let savedLocation;
+  let location = successfulMonth().location;
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/calendar') {
       calendarRequests += 1;
-      await route.fulfill({ json: ready ? successfulMonth() : { ok: false, reason: 'config_missing' } });
+      await route.fulfill({
+        json: ready
+          ? { ...successfulMonth(), location, automatic_theme: location.latitude < 0 ? 'spring' : 'autumn' }
+          : { ok: false, reason: 'config_missing' },
+      });
     } else if (url.pathname === '/api/calendar-range') {
       await route.fulfill({ json: { ok: true, months: [] } });
     } else if (url.pathname === '/api/daily-summary') {
       await route.fulfill({ json: { ok: true, date: url.searchParams.get('day'), summary: 'Suggestion: Tend roots.' } });
+    } else if (url.pathname === '/api/config' && route.request().method() === 'POST') {
+      savedLocation = route.request().postDataJSON();
+      location = { ...savedLocation, ok: true, latitude: Number(savedLocation.latitude), longitude: Number(savedLocation.longitude) };
+      await route.fulfill({
+        json: { ok: true, config: location },
+      });
     } else {
       await route.continue();
     }
@@ -148,6 +160,18 @@ test('fills Settings after startup location detection and preserves manual edits
   await page.clock.runFor(60_000);
   await expect.poll(() => calendarRequests).toBeGreaterThan(requestsBeforeRefresh);
   await expect(latitude).toHaveValue('0');
+  const firstFrost = page.getByRole('textbox', { name: 'Typical first frost', exact: true });
+  const lastFrost = page.getByRole('textbox', { name: 'Typical last frost', exact: true });
+  await firstFrost.fill('10-15');
+  await lastFrost.fill('04-10');
+  await page.getByRole('combobox', { name: 'Garden seasons' }).selectOption('neutral');
+  await latitude.fill('-43.53');
+  await page.getByRole('button', { name: 'Save Location' }).click();
+  await expect.poll(() => savedLocation).toMatchObject({ first_frost: '10-15', last_frost: '04-10', season_mode: 'neutral' });
+  await expect(page.locator('#status')).toHaveText('Location saved.');
+  await expect(firstFrost).toHaveValue('10-15');
+  await expect(lastFrost).toHaveValue('04-10');
+  await expect(page.locator('body')).toHaveClass(/\btheme-spring\b/);
 });
 
 test('Selected Day sun information follows selection, caches, and handles unavailable events', async ({ page }, testInfo) => {

@@ -515,7 +515,7 @@ def test_calendar_daily_summary_and_range_api_stay_backward_compatible(monkeypat
     monkeypatch.setattr(
         app_module,
         "_daily_summary_sections",
-        lambda summary_date, *, config, crop_stage=None, plantings=None: [["Biodynamic Hints", "Suggestion: test"]],
+        lambda summary_date, *, config, crop_stage=None, plantings=None, sun=None: [["Biodynamic Hints", "Suggestion: test"]],
     )
 
     client = TestClient(app_module.create_app())

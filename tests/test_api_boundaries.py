@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from importlib import import_module
 from io import BytesIO
 import sqlite3
@@ -6,6 +7,7 @@ from xml.etree import ElementTree
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from biodynamic_calendar import BiodynamicConfig
 from biodynamic_calendar_app import config_store
 from biodynamic_calendar_app.config_store import ConfigStore, MAX_NOTE_LENGTH, SensoriusSQLiteStore
 
@@ -125,6 +127,27 @@ def test_appearance_endpoint_persists_manual_and_automatic_themes(monkeypatch, t
     assert automatic.json()["resolved_theme"] in {"spring", "summer", "autumn", "winter"}
     assert invalid.status_code == 422
     assert store.load_appearance_theme() == "auto"
+
+
+def test_automatic_scenery_uses_the_gardens_hemisphere_and_local_month(monkeypatch, tmp_path):
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, 23, tzinfo=timezone.utc).astimezone(tz)
+
+    client, store = _client(monkeypatch, tmp_path)
+    monkeypatch.setattr(app_module, "datetime", Clock)
+    monkeypatch.setattr(app_module, "get_biodynamic_payload", lambda *args, **kwargs: {})
+    monkeypatch.setattr(app_module, "get_astro_payload", lambda **kwargs: {})
+    for config, theme in [
+        (BiodynamicConfig(-43.53, 172.64, "Pacific/Auckland", season_mode="neutral"), "summer"),
+        (BiodynamicConfig(39.74, -104.99, "America/Denver"), "autumn"),
+        (BiodynamicConfig(0.34, 32.58, "Africa/Kampala"), "winter"),
+    ]:
+        store.save(config)
+        assert f'data-automatic-theme="{theme}"' in client.get("/").text
+        assert client.post("/api/appearance", json={"theme": "auto"}).json()["resolved_theme"] == theme
+        assert client.get("/api/calendar?month=2026-06").json()["automatic_theme"] == theme
 
 
 def test_index_loads_static_javascript_module(monkeypatch, tmp_path):

@@ -459,7 +459,8 @@ def test_selected_date_announcement_is_saved_and_reads_only_requested_guidance(t
 
     assert len(spoken) == 1
     assert "Date: 2026-12-12" in spoken[0]
-    assert "Check root crops for harvest readiness" in spoken[0]
+    assert "Check stored root crops" in spoken[0]
+    assert "Overnight frost risk unknown" in spoken[0]
     assert ("Plant Plan: Scheduled for this date: sow Carrot" in spoken[0]) is with_plantings
     assert ("Plant Plan:" in spoken[0]) is with_plantings
     assert "Astral" not in spoken[0]
