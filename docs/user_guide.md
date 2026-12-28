@@ -208,15 +208,17 @@ At startup, the server uses IP geolocation when there is no manually saved locat
 
 ### Language & Voice
 
-![Language and Voice settings with language, voice, and announcement controls](screenshots/user-guide/settings-language-voice.jpg)
-
-In **Settings → Language & Voice**, choose **System** or **English (US)**, then select **Save Language & Voice**. System is the default and follows the viewing browser or desktop webview. English (US) uses US English and US date, time, and number formats. The saved mode applies to the installation. In System mode, two viewers can see different languages at the same time.
+In **Settings → Language & Voice**, choose **System** or **English (US)** under **Display Language**. System is the default and follows the viewing browser or desktop webview. English (US) uses US English and US date, time, and number formats. The saved mode applies to the installation. In System mode, two viewers can see different languages at the same time.
 
 Ponoma includes US English, Modern Standard Arabic, Brazilian Portuguese, Canadian French, Dutch, German, Hindi, Italian, Japanese, Latin American Spanish, Polish, Simplified Chinese, and Ukrainian. Arabic uses a right-to-left interface. For example, a French preference from France uses the French catalog with France’s regional formats. Unsupported language preferences, including Traditional Chinese, use English text. The browser can still apply the requested regional formats.
 
 The dashboard and monthly report use the selected formatting conventions. The configured calendar timezone determines the time of local events. Dates follow the Gregorian calendar, and planting names and notes display as entered.
 
-Choose **Female** or **Male** and select **Test Voice** to hear a sample on the device viewing Settings. Select **Save Language & Voice** to apply the choice. In System mode, scheduled speech uses the browser language of the person who last saved Language & Voice. On macOS, available voices depend on installed system voices for that language. Choose **Off** to pause all scheduled speech.
+Choose **Female** or **Male** under **Voice** and select a **Speech Language and Dialect**. **Follow Display language** uses the display language and, in System mode, uses the browser language of the person who last selected **Save Language & Voice**. Choose a specific dialect to use it for speech independently of the display language.
+
+The menu lists voices available on the calendar host. On macOS, green entries use macOS say. If eSpeak NG is installed, you can select its voices too. The default follows the display language and prefers macOS say when available. Linux, Raspberry Pi, and Windows use eSpeak NG.
+
+Select **Test Voice** to hear “This is Ponoma, your biodynamic calendar” in the chosen voice and speech language. The local desktop app uses the computer’s audio output, and the browser app plays the sample on the viewing device. Select **Save Language & Voice** to apply the display and announcement preferences.
 
 #### Announcements
 

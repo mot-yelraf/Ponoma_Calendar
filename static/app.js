@@ -1867,11 +1867,9 @@ document.querySelectorAll("[data-open-settings]").forEach((button) => {
   button.addEventListener("click", () => {
     savedThemePreference = document.body.dataset.themePreference || savedThemePreference;
     savedResolvedTheme = Array.from(document.body.classList).find((name) => name.startsWith("theme-"))?.slice(6) || savedResolvedTheme;
-    const languageForm = document.getElementById("languageForm");
-    languageForm.reset();
-    languageForm.elements.language_mode.value = languageForm.dataset.languageMode;
-    languageForm.elements.voice.value = languageForm.dataset.voice;
-    languageForm.elements.voice.dispatchEvent(new Event("change"));
+    const voiceForm = document.getElementById("voiceForm");
+    voiceForm.reset();
+    voiceForm.elements.voice.dispatchEvent(new Event("change", { bubbles: true }));
     activateSettingsPane(settingsTabs[0].dataset.settingsPane);
     settingsDialog?.showModal();
   });

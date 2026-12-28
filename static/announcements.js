@@ -1,6 +1,9 @@
 import { clock, t } from "./localization.js";
 
-const languageForm = document.getElementById("languageForm");
+const voiceForm = document.getElementById("voiceForm");
+const displayLanguage = voiceForm.elements.language_mode;
+const voiceType = voiceForm.elements.voice;
+const speechChoice = voiceForm.elements.speech_choice;
 const previewButton = document.getElementById("previewVoice");
 const status = document.getElementById("status");
 const rulesForm = document.getElementById("announcementsForm");
@@ -9,12 +12,14 @@ const template = document.getElementById("announcementTemplate");
 const addButton = document.getElementById("addAnnouncement");
 const selectedDateCheckbox = document.getElementById("selectedDateAnnouncementEnabled");
 const playButton = document.getElementById("playAnnouncements");
-let previewAudio;
+let previewContext;
+let previewSource;
 
-function languageSettings() {
+function voiceSettings() {
   return {
-    language_mode: languageForm.elements.language_mode.value,
-    voice: languageForm.elements.voice.value,
+    language_mode: displayLanguage.value,
+    voice: voiceType.value,
+    speech_choice: speechChoice.value,
   };
 }
 
@@ -22,23 +27,40 @@ function jsonRequest(method, data) {
   return { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) };
 }
 
-function updatePreviewButton() {
-  previewButton.disabled = languageForm.elements.voice.value === "none";
+function updateVoiceOptions() {
+  const key = `${displayLanguage.value}-${voiceType.value}`;
+  const isAvailable = (keys) => keys.split(" ").includes(key);
+  for (const option of speechChoice.options) {
+    const automatic = option.value === "display";
+    const say = isAvailable(option.dataset.say);
+    const espeak = isAvailable(option.dataset.espeak);
+    option.hidden = !automatic && !say && !espeak;
+    option.disabled = option.hidden;
+    option.classList.toggle("macos-say-available", say);
+    const engine = say ? speechChoice.dataset.sayLabel : espeak && !automatic ? speechChoice.dataset.espeakLabel : "";
+    option.textContent = engine ? `${option.dataset.label} · ${engine}` : option.dataset.label;
+  }
+  if (speechChoice.selectedOptions[0]?.disabled) speechChoice.value = "display";
+  speechChoice.classList.toggle("macos-say-available",
+    speechChoice.selectedOptions[0]?.classList.contains("macos-say-available"));
 }
 
-languageForm.elements.voice.addEventListener("change", updatePreviewButton);
-updatePreviewButton();
+voiceForm.addEventListener("change", updateVoiceOptions);
+updateVoiceOptions();
 
-languageForm.addEventListener("submit", async (event) => {
+voiceForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const button = languageForm.querySelector('[type="submit"]');
+  const button = voiceForm.querySelector('[type="submit"]');
   button.disabled = true;
   try {
-    const response = await fetch("/api/language", jsonRequest("POST", languageSettings()));
+    const response = await fetch("/api/language", jsonRequest("POST", voiceSettings()));
     const payload = await response.json();
     if (!response.ok || !payload.ok) throw new Error("Language and voice save failed");
-    languageForm.dataset.voice = payload.voice;
-    if (payload.language_mode !== languageForm.dataset.languageMode) {
+    voiceType.dataset.saved = payload.voice;
+    for (const option of voiceType.options) option.defaultSelected = option.value === payload.voice;
+    for (const option of speechChoice.options) option.defaultSelected = option.value === payload.speech_choice;
+    document.getElementById("pausedVoiceNotice")?.remove();
+    if (payload.language_mode !== voiceForm.dataset.languageMode) {
       window.location.reload();
       return;
     }
@@ -52,21 +74,37 @@ languageForm.addEventListener("submit", async (event) => {
 
 previewButton.addEventListener("click", async () => {
   previewButton.disabled = true;
-  previewAudio?.pause();
+  previewSource?.stop();
   status.textContent = t("Preparing voice preview.");
-  let url;
   try {
-    const response = await fetch("/api/announcements/preview", jsonRequest("POST", languageSettings()));
+    const desktop = window.pywebview && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+    if (!desktop) {
+      // Resume audio while the click is still a user gesture, before synthesis starts.
+      previewContext ??= new AudioContext();
+      await previewContext.resume();
+    }
+    const path = desktop ? "/api/announcements/preview?play_locally=true" : "/api/announcements/preview";
+    const response = await fetch(path, jsonRequest("POST", voiceSettings()));
     if (!response.ok) throw new Error("Voice preview failed");
-    url = URL.createObjectURL(await response.blob());
-    previewAudio = new Audio(url);
-    await previewAudio.play();
+    if (desktop) {
+      status.textContent = t("Voice preview finished.");
+      return;
+    }
+    const buffer = await previewContext.decodeAudioData(await response.arrayBuffer());
+    const source = previewContext.createBufferSource();
+    source.buffer = buffer;
+    source.connect(previewContext.destination);
+    source.start();
+    previewSource = source;
+    source.onended = () => {
+      if (previewSource === source) previewSource = undefined;
+      source.disconnect();
+    };
     status.textContent = t("Playing voice preview.");
   } catch (error) {
     status.textContent = t("Voice unavailable. Check the speech settings on the calendar host.");
   } finally {
-    if (url) URL.revokeObjectURL(url);
-    updatePreviewButton();
+    previewButton.disabled = false;
   }
 });
 
@@ -195,7 +233,7 @@ rulesForm.addEventListener("submit", async (event) => {
 });
 
 document.addEventListener("calendar-date-selected", (event) => {
-  if (!selectedDateEnabled || languageForm.dataset.voice === "none") return;
+  if (!selectedDateEnabled || voiceType.dataset.saved === "none") return;
   void fetch("/api/announcements/selected-date", jsonRequest("POST", { day: event.detail })).catch(() => {});
 });
 

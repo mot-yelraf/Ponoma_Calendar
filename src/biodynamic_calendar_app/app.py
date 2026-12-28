@@ -54,7 +54,7 @@ from .config_store import (
     create_store,
 )
 from .localization import resolve_display_locale
-from .speech import render_speech
+from .speech import FOLLOW_DISPLAY, SpeechChoice, play_on_host, render_speech, speech_locale, speech_options
 from .sun_info import selected_day_sun
 from .theme_manager import MAX_UPLOAD_BYTES, ThemeManager, ThemeValidationError
 
@@ -87,6 +87,7 @@ class LanguageRequest(BaseModel):
 
     language_mode: Literal["system", "english"]
     voice: Voice | None = None
+    speech_choice: SpeechChoice | None = None
 
 
 class SelectedDateRequest(BaseModel):
@@ -532,6 +533,8 @@ def create_app(
         display = resolve_display_locale(mode, request.headers.get("accept-language", ""))
         loader = getattr(app_store, "load_announcement_settings", None)
         voice, announcements = loader() if callable(loader) else (VoiceSettings(), [])
+        system_locale = resolve_display_locale("system", request.headers.get("accept-language", ""))
+        voices = await asyncio.to_thread(speech_options, system_locale)
         selected_date_loader = getattr(app_store, "load_selected_date_announcement", None)
         config = app_store.load()
         appearance_theme = _appearance_theme(active_theme_manager, app_store)
@@ -553,6 +556,8 @@ def create_app(
                 "display": display,
                 "language_mode": mode,
                 "voice": voice.voice,
+                "speech_choice": voice.speech_choice,
+                "speech_options": voices,
                 "announcements": [rule.model_dump(mode="json") for rule in announcements],
                 "announcement_actions": ACTIONS,
                 "announcement_weekdays": WEEKDAYS,
@@ -782,9 +787,20 @@ def create_app(
         if body.voice is None:
             return JSONResponse({"ok": True, "language_mode": saver(body.language_mode)})
         display = resolve_display_locale("system", request.headers.get("accept-language", ""))
-        voice = VoiceSettings(voice=body.voice, locale=display.region)
+        choice = body.speech_choice or FOLLOW_DISPLAY
+        if choice != FOLLOW_DISPLAY:
+            key = f"{body.language_mode}-{body.voice}"
+            options = await asyncio.to_thread(speech_options, display)
+            if not any(option["value"] == choice and (
+                body.voice == "none" or any(key in keys for keys in option["engines"].values())
+            ) for option in options):
+                return JSONResponse({"ok": False, "error": "voice_unavailable"}, status_code=422)
+        voice = VoiceSettings(voice=body.voice, locale=display.region, speech_choice=choice)
         mode = saver(body.language_mode, voice=voice)
-        return JSONResponse({"ok": True, "language_mode": mode, "voice": voice.voice})
+        result = {"ok": True, "language_mode": mode, "voice": voice.voice}
+        if body.speech_choice is not None:
+            result["speech_choice"] = voice.speech_choice
+        return JSONResponse(result)
 
     @app.put("/api/announcements", response_class=JSONResponse)
     async def api_announcements(body: AnnouncementList):
@@ -840,14 +856,21 @@ def create_app(
         return {"queued": 1}
 
     @app.post("/api/announcements/preview")
-    async def api_voice_preview(request: Request, body: LanguageRequest):
+    async def api_voice_preview(request: Request, body: LanguageRequest, play_locally: bool = False):
+        if play_locally and (request.client is None or request.client.host not in {"127.0.0.1", "::1"}):
+            return JSONResponse({"error": "local_playback_required"}, status_code=403)
         display = resolve_display_locale(body.language_mode, request.headers.get("accept-language", ""))
         if body.voice in (None, "none"):
             return JSONResponse({"error": "Select a voice to enable speech."}, status_code=400)
         try:
+            choice = body.speech_choice or FOLLOW_DISPLAY
+            display = speech_locale(display, choice)
             audio = await asyncio.to_thread(
-                render_speech, display.translate("This is the Biodynamic Calendar voice."), display, body.voice,
+                render_speech, display.translate("This is Ponoma, your biodynamic calendar"), display, body.voice, choice,
             )
+            if play_locally:
+                await play_on_host(audio)
+                return Response(status_code=204)
         except (OSError, EOFError, RuntimeError, ValueError, subprocess.TimeoutExpired, wave.Error):
             LOGGER.exception("Could not preview the calendar voice")
             return JSONResponse({"error": "Voice unavailable. Check the speech settings on the calendar host."},

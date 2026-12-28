@@ -19,7 +19,7 @@ from biodynamic_calendar.core import _daily_summary_sections
 from biodynamic_calendar.summary_messages import SummaryMessage, SummaryValue
 
 from .localization import DEFAULT_LOCALE, DisplayLocale, resolve_display_locale
-from .speech import play_on_host, render_speech
+from .speech import FOLLOW_DISPLAY, SpeechChoice, play_on_host, render_speech, speech_locale
 from .sun_info import local_sun_events
 
 
@@ -81,11 +81,12 @@ class AnnouncementList(BaseModel):
 
 
 class VoiceSettings(BaseModel):
-    voice: Voice = "none"
+    voice: Voice = "female"
     locale: str = Field(default=DEFAULT_LOCALE, max_length=35)
+    speech_choice: SpeechChoice = FOLLOW_DISPLAY
 
     def display_locale(self, mode: str) -> DisplayLocale:
-        return resolve_display_locale(mode, self.locale)
+        return speech_locale(resolve_display_locale(mode, self.locale), self.speech_choice)
 
 
 def _translate_summary_text(source: str, display: DisplayLocale) -> str:
@@ -270,7 +271,7 @@ async def _play_announcement(
             text = await asyncio.to_thread(compose_selected_date, config, day, display, plantings=plantings)
         else:
             text = await asyncio.to_thread(compose_announcement, rule, config, day, display)
-        audio = await asyncio.to_thread(render_speech, text, display, voice.voice)
+        audio = await asyncio.to_thread(render_speech, text, display, voice.voice, voice.speech_choice)
         current_voice, current_rules = store.load_announcement_settings()
         if (voice == current_voice and _announcement_enabled(store, rule, current_rules) and config == store.load()
                 and mode == store.load_language_mode()):

@@ -376,26 +376,39 @@
             </form>
           </section>
           <section class="settings-pane" data-pane="language-voice" hidden>
-            <form id="languageForm" class="settings-form" data-language-mode="{{ language_mode }}" data-voice="{{ voice }}">
+            <form id="voiceForm" class="settings-form" data-language-mode="{{ language_mode }}">
               <div class="settings-field-grid language-voice-grid">
-                <label>{{ t("Language & Region") }}
+                <label>{{ t("Display Language") }}
                   <select name="language_mode">
                     <option value="system" {% if language_mode == 'system' %}selected{% endif %}>{{ t("System") }}</option>
                     <option value="english" {% if language_mode == 'english' %}selected{% endif %}>English (US)</option>
                   </select>
                 </label>
                 <label>{{ t("Voice") }}
-                  <select name="voice">
-                    {% for value, label in [('none', 'Off'), ('female', 'Female'), ('male', 'Male')] %}
-                    <option value="{{ value }}" {% if voice == value %}selected{% endif %}>{{ t(label) }}</option>
+                  <select name="voice" data-saved="{{ voice }}">
+                    {% for value, label in [('female', 'Female'), ('male', 'Male')] %}
+                    <option value="{{ value }}" {% if voice == value or (voice == 'none' and value == 'female') %}selected{% endif %}>{{ t(label) }}</option>
                     {% endfor %}
                   </select>
                 </label>
+                <label>{{ t("Speech Language and Dialect") }}
+                  <select id="speechChoice" name="speech_choice" data-say-label="macOS say" data-espeak-label="eSpeak NG">
+                    {% for option in speech_options %}
+                    <option value="{{ option.value }}" data-label="{{ t(option.label) }}"
+                            data-say="{{ option.engines.get('say', [])|join(' ') }}"
+                            data-espeak="{{ option.engines.get('espeak', [])|join(' ') }}"
+                            {% if speech_choice == option.value %}selected{% endif %}>{{ t(option.label) }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+                <div class="settings-pane-actions language-voice-actions">
+                  <button type="button" id="previewVoice" class="secondary-btn">{{ t("Test Voice") }}</button>
+                  <button type="submit">{{ t("Save Language & Voice") }}</button>
+                </div>
               </div>
-              <div class="settings-pane-actions">
-                <button type="button" id="previewVoice" class="secondary-btn">{{ t("Test Voice") }}</button>
-                <button type="submit">{{ t("Save Language & Voice") }}</button>
-              </div>
+              {% if voice == 'none' %}
+              <p id="pausedVoiceNotice">{{ t("Save Language & Voice to enable speech.") }}</p>
+              {% endif %}
             </form>
             <form id="announcementsForm" class="settings-form announcements-form" data-limit="{{ max_announcements }}">
               <div class="settings-pane-heading">

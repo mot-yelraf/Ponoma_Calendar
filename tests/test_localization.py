@@ -63,8 +63,8 @@ def test_routes_render_per_viewer_and_persist_english_override(tmp_path):
     assert french.headers["Vary"] == "Accept-Language"
     assert '<html lang="fr-CA" dir="ltr">' in french.text
     assert '"region": "fr-FR"' in french.text
-    assert "Langue et région" in french.text
-    assert "Idioma y región" in spanish.text
+    assert "Langue d’affichage" in french.text
+    assert "Idioma de la interfaz" in spanish.text
     assert spanish.headers["Content-Language"] == "es-419"
     assert client.get("/report", headers={"Accept-Language": "es-MX"}).headers["Content-Language"] == "es-419"
 
@@ -79,7 +79,7 @@ def test_routes_render_per_viewer_and_persist_english_override(tmp_path):
     forced = client.get("/", headers={"Accept-Language": "es-MX"})
     assert forced.headers["Content-Language"] == "en-US"
     assert '"region": "en-US"' in forced.text
-    assert "Language &amp; Region" in forced.text
+    assert "Display Language" in forced.text
 
 
 @pytest.mark.parametrize("catalog", CATALOGS.values())
@@ -107,7 +107,7 @@ def test_voice_engines_map_new_languages_and_regional_preferences(monkeypatch):
     assert {_espeak_language(DisplayLocale(tag)) for tag in CATALOGS.values()} == {
         "ar", "de", "es-419", "fr", "hi", "it", "ja", "nl", "pl", "pt-br", "uk", "cmn",
     }
-    monkeypatch.setattr("biodynamic_calendar_app.speech._run", lambda command: (
+    monkeypatch.setattr("biodynamic_calendar_app.speech._list_voices", lambda command: (
         "Luciana pt_BR # Teste\nJoana pt_PT # Teste\nMajed ar_001 # اختبار"
     ))
     assert _apple_voice(resolve_display_locale("system", "pt-Latn-PT"), "female") == "Joana"
@@ -139,7 +139,7 @@ def test_espeak_prefers_a_supported_regional_voice(language, voice):
     ("english", "female", "Karen en_AU # Test", "Samantha"),
 ])
 def test_apple_voice_prefers_installed_australian_voice(monkeypatch, mode, voice, installed, expected):
-    monkeypatch.setattr("biodynamic_calendar_app.speech._run", lambda command: (
+    monkeypatch.setattr("biodynamic_calendar_app.speech._list_voices", lambda command: (
         f"Samantha en_US # Test\nAlex en_US # Test\n{installed}"
     ))
     assert _apple_voice(resolve_display_locale(mode, "en-AU"), voice) == expected
@@ -152,7 +152,7 @@ def test_apple_voice_prefers_installed_australian_voice(monkeypatch, mode, voice
     ("en-IE", "male", "Alex"),
 ])
 def test_apple_voice_prefers_a_supported_english_region(monkeypatch, language, voice, expected):
-    monkeypatch.setattr("biodynamic_calendar_app.speech._run", lambda command: (
+    monkeypatch.setattr("biodynamic_calendar_app.speech._list_voices", lambda command: (
         "Samantha en_US # Test\nAlex en_US # Test\nMoira en_IE # Test\n"
         "Rishi en_IN # Test\nTessa en_ZA # Test"
     ))
