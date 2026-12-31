@@ -191,6 +191,46 @@ body.theme-winter {
   outline-offset: 2px;
 }
 
+.header-action[aria-pressed="true"] {
+  background: var(--theme-panel-strong, #fffdf4);
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+.dashboard-magnifier {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  height: min(180px, calc(100vh - 16px));
+  overflow: hidden;
+  overflow: clip;
+  border: 2px solid var(--theme-ink, #27313a);
+  border-radius: 8px;
+  background: var(--theme-panel-strong, #fffdf4);
+  box-shadow: 0 4px 16px #0005;
+  pointer-events: none;
+}
+
+.magnifier-document {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform-origin: top left;
+}
+
+body.scenery-mode .dashboard-magnifier,
+body:has(dialog[open]) .dashboard-magnifier {
+  visibility: hidden;
+}
+
+@media print {
+  .dashboard-magnifier { display: none; }
+}
+
 .settings-dialog {
   border-radius: 18px;
   width: min(68rem, calc(100vw - 2rem));
@@ -3181,7 +3221,8 @@ button.announcement-toggle {
   border-top: 1px solid var(--theme-border, #ccd9d0);
 }
 
-.location-grid input,
+.location-timezone input,
+.location-grid :is(input, select),
 .garden-location-grid :is(input, select),
 .announcement-schedule-grid input,
 .announcement-schedule-grid select {
@@ -3190,6 +3231,63 @@ button.announcement-toggle {
   min-height: 0;
   height: 24px;
   padding-block: 0;
+}
+
+.location-timezone {
+  max-width: 16rem;
+  margin-bottom: 12px;
+}
+
+.settings-field-grid.location-grid {
+  align-items: start;
+  gap: 12px;
+}
+
+.location-dms {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.45fr) auto;
+  align-items: center;
+  gap: 3px;
+  margin-top: 6px;
+}
+
+.location-dms label {
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.location-dms input {
+  width: 100%;
+  padding-inline: 2px;
+  text-align: center;
+  appearance: textfield;
+}
+
+.location-dms input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.location-dms select {
+  padding-inline: 3px;
+}
+
+.settings-pane-actions.location-detect {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.location-detect label {
+  flex-direction: row;
+  align-items: center;
+}
+
+.location-detect input {
+  min-height: 0;
+  margin: 0;
 }
 
 .garden-location-grid {
@@ -3212,13 +3310,22 @@ button.announcement-toggle {
 }
 
 @media (min-width: 701px) {
-  .settings-field-grid.location-grid,
   .settings-field-grid.announcement-schedule-grid {
     grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
   }
 
   .settings-field-grid.garden-location-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 701px) and (max-width: 850px) {
+  .settings-field-grid.location-grid { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 851px) {
+  .settings-field-grid.location-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 0.7fr);
   }
 }
 

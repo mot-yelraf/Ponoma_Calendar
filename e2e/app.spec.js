@@ -97,6 +97,7 @@ test('fills Settings after startup location detection and preserves manual edits
   let ready = false;
   let calendarRequests = 0;
   let savedLocation;
+  let ipDetections = 0;
   let location = successfulMonth().location;
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
@@ -111,6 +112,11 @@ test('fills Settings after startup location detection and preserves manual edits
       await route.fulfill({ json: { ok: true, months: [] } });
     } else if (url.pathname === '/api/daily-summary') {
       await route.fulfill({ json: { ok: true, date: url.searchParams.get('day'), summary: 'Suggestion: Tend roots.' } });
+    } else if (url.pathname === '/api/config/detect') {
+      ipDetections += 1;
+      await route.fulfill({
+        json: { ok: true, config: { latitude: 32.7701, longitude: -108.2803, timezone_name: 'America/Denver' } },
+      });
     } else if (url.pathname === '/api/config' && route.request().method() === 'POST') {
       savedLocation = route.request().postDataJSON();
       location = { ...savedLocation, ok: true, latitude: Number(savedLocation.latitude), longitude: Number(savedLocation.longitude) };
@@ -125,34 +131,36 @@ test('fills Settings after startup location detection and preserves manual edits
   await expect(page.getByText('Set latitude, longitude, and timezone to load the calendar.')).toBeVisible();
   await page.getByRole('button', { name: 'Open Settings' }).click();
   await page.getByRole('tab', { name: 'Location' }).click();
-  const latitude = page.getByLabel('Latitude');
+  const latitude = page.getByLabel('Latitude', { exact: true });
+  const longitude = page.getByLabel('Longitude', { exact: true });
   await expect(latitude).toHaveValue('');
   ready = true;
   await page.clock.runFor(60_000);
   await expect(latitude).toHaveValue('39.73920');
-  await expect(page.getByLabel('Longitude')).toHaveValue('-104.99030');
+  await expect(longitude).toHaveValue('-104.99030');
   await expect(page.getByLabel('Timezone', { exact: true })).toHaveValue('America/Denver');
   await expect(page.locator('#dailySummary')).toContainText('Tend roots.');
   await page.getByRole('dialog', { name: 'Settings' }).evaluate(async (dialog) => {
     await Promise.all(dialog.getAnimations().map((animation) => animation.finished));
   });
-  const fields = page.locator('#configForm .location-grid input');
+  const fields = page.locator('#configForm input[name="timezone_name"], #configForm .location-grid input[name]');
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    const [timezone, lat, lon] = await fields.evaluateAll((inputs) => inputs.map((input) => {
+    const [timezone, lat, lon, altitude] = await fields.evaluateAll((inputs) => inputs.map((input) => {
       const { x, y, height } = input.getBoundingClientRect();
       return { name: input.getAttribute('name'), x, y, height };
     }));
-    expect([timezone.name, lat.name, lon.name]).toEqual(['timezone_name', 'latitude', 'longitude']);
-    expect([timezone.height, lat.height, lon.height]).toEqual([24, 24, 24]);
+    expect([timezone.name, lat.name, lon.name, altitude.name]).toEqual(['timezone_name', 'latitude', 'longitude', 'altitude']);
+    expect([timezone.height, lat.height, lon.height, altitude.height]).toEqual([24, 24, 24, 24]);
+    expect(timezone.y).toBeLessThan(lat.y);
     if (width === 1280) {
-      expect(timezone.y).toBe(lat.y);
       expect(lat.y).toBe(lon.y);
-      expect(timezone.x).toBeLessThan(lat.x);
+      expect(lon.y).toBe(altitude.y);
       expect(lat.x).toBeLessThan(lon.x);
+      expect(lon.x).toBeLessThan(altitude.x);
     } else {
-      expect(timezone.y).toBeLessThan(lat.y);
       expect(lat.y).toBeLessThan(lon.y);
+      expect(lon.y).toBeLessThan(altitude.y);
     }
   }
   await latitude.fill('0');
@@ -160,18 +168,134 @@ test('fills Settings after startup location detection and preserves manual edits
   await page.clock.runFor(60_000);
   await expect.poll(() => calendarRequests).toBeGreaterThan(requestsBeforeRefresh);
   await expect(latitude).toHaveValue('0');
+  await expect(page.getByLabel('Latitude degrees', { exact: true })).toHaveValue('0');
   const firstFrost = page.getByRole('textbox', { name: 'Typical first frost', exact: true });
   const lastFrost = page.getByRole('textbox', { name: 'Typical last frost', exact: true });
   await firstFrost.fill('10-15');
   await lastFrost.fill('04-10');
   await page.getByRole('combobox', { name: 'Garden seasons' }).selectOption('neutral');
-  await latitude.fill('-43.53');
+  const detect = page.getByRole('button', { name: 'Detect & Fill' });
+  await detect.click();
+  await expect(page.locator('#status')).toHaveText('Location filled. Review and save.');
+  expect(ipDetections).toBe(1);
+  expect(savedLocation).toBeUndefined();
+  await expect(latitude).toHaveValue('32.77010');
+  await expect(longitude).toHaveValue('-108.28030');
+  await expect(page.getByLabel('Latitude seconds')).toHaveValue('12.36');
+  await expect(page.getByLabel('Longitude seconds')).toHaveValue('49.08');
+  await expect(page.getByLabel('Longitude hemisphere')).toHaveValue('W');
+
+  await page.context().grantPermissions(['geolocation']);
+  await page.context().setGeolocation({ latitude: 32.7701, longitude: -108.2803 });
+  await page.getByLabel('IP Location').uncheck();
+  await detect.click();
+  await expect(page.getByLabel('Timezone', { exact: true })).toHaveValue('UTC');
+  expect(ipDetections).toBe(1);
+
+  await page.getByLabel('Latitude degrees', { exact: true }).fill('90');
+  await expect(latitude).toHaveValue('');
+  await expect(page.getByLabel('Latitude seconds')).toHaveJSProperty('validationMessage', 'At the coordinate limit, minutes and seconds must be zero.');
+  await page.getByLabel('Latitude degrees', { exact: true }).fill('43');
+  await page.getByLabel('Latitude minutes').fill('31');
+  await page.getByLabel('Latitude seconds').fill('48');
+  await page.getByLabel('Latitude hemisphere').selectOption('S');
+  await expect(latitude).toHaveValue('-43.53000');
+  await page.getByLabel('Altitude (m)', { exact: true }).fill('1280.5');
   await page.getByRole('button', { name: 'Save Location' }).click();
-  await expect.poll(() => savedLocation).toMatchObject({ first_frost: '10-15', last_frost: '04-10', season_mode: 'neutral' });
+  await expect.poll(() => savedLocation).toMatchObject({
+    latitude: '-43.53000', longitude: '-108.28030', altitude: '1280.5',
+    first_frost: '10-15', last_frost: '04-10', season_mode: 'neutral',
+  });
   await expect(page.locator('#status')).toHaveText('Location saved.');
   await expect(firstFrost).toHaveValue('10-15');
   await expect(lastFrost).toHaveValue('04-10');
   await expect(page.locator('body')).toHaveClass(/\btheme-spring\b/);
+});
+
+async function openMagnifierDashboard(page) {
+  await page.route('**/api/calendar', (route) => route.fulfill({ json: successfulMonth() }));
+  await page.route('**/api/calendar-range?**', (route) => route.fulfill({ json: { ok: true, months: [] } }));
+  await page.route('**/api/daily-summary?**', (route) => route.fulfill({ json: { ok: true } }));
+  await page.goto('/');
+  await expect(page.locator('#sunriseStat')).toHaveText(/6:00\s*AM/);
+}
+
+test('dashboard magnifier follows the mouse and mirrors text and canvas graphics', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route((url) => url.pathname === '/', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), 'Content-Security-Policy': "frame-src 'none'" } });
+  });
+  await openMagnifierDashboard(page);
+  const toggle = page.getByRole('button', { name: 'Dashboard magnifier' });
+  const lens = page.locator('.dashboard-magnifier');
+  const dashboard = page.locator('main.page').first();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(lens).toBeVisible();
+  const before = await lens.boundingBox();
+  const graph = dashboard.locator('#sunGraph');
+  await graph.hover();
+  await expect.poll(async () => (await lens.boundingBox()).y).not.toBe(before.y);
+  await expect(lens.locator('#sunriseStat')).toHaveText(/6:00\s*AM/);
+  await expect(lens.locator('iframe')).toHaveCount(0);
+  await expect.poll(() => lens.evaluate((element) => {
+    const source = document.querySelector('#sunGraph');
+    const copy = element.shadowRoot.querySelector('#sunGraph');
+    if (!copy || copy.toDataURL() !== source.toDataURL()) return false;
+    const rect = element.getBoundingClientRect();
+    const graph = copy.getBoundingClientRect();
+    return Math.abs(graph.width - source.getBoundingClientRect().width * 2) < 2 &&
+      Math.abs(graph.left + graph.width / 2 - (rect.left + rect.width / 2)) < 2 &&
+      Math.abs(graph.top + graph.height / 2 - (rect.top + rect.height / 2)) < 2;
+  })).toBe(true);
+  const sourceBackground = await dashboard.locator('#moonPhasePanel').evaluate((panel) => getComputedStyle(panel).backgroundColor);
+  await expect(lens.locator('#moonPhasePanel')).toHaveCSS('background-color', sourceBackground);
+  await expect(lens).toHaveCSS('pointer-events', 'none');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await expect(lens).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test.describe('dashboard magnifier on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 750 } });
+
+  test('shows and hides the populated lens on tap', async ({ page }) => {
+    await openMagnifierDashboard(page);
+    const toggle = page.getByRole('button', { name: 'Dashboard magnifier' });
+    const lens = page.locator('.dashboard-magnifier');
+    await toggle.tap();
+    await expect(lens).toBeVisible();
+    await expect(lens.locator('#sunriseStat')).toHaveText(/6:00\s*AM/);
+    const box = await lens.boundingBox();
+    expect(box.width).toBeGreaterThan(box.height);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await toggle.tap();
+    await expect(lens).toBeHidden();
+  });
+
+  test('tracks a finger during a native dashboard scroll', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Native touch gesture uses Chromium CDP.');
+    await openMagnifierDashboard(page);
+    await page.getByRole('button', { name: 'Dashboard magnifier' }).tap();
+    const lens = page.locator('.dashboard-magnifier');
+    await expect(lens).toBeVisible();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: 675 }] });
+    await expect.poll(async () => (await lens.boundingBox()).y).toBeGreaterThan(400);
+    const initialTop = (await lens.boundingBox()).y;
+    for (const y of [640, 590, 540, 490, 440, 390]) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y }] });
+    }
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(50);
+    await expect.poll(async () => (await lens.boundingBox()).y).toBeLessThan(initialTop - 150);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(lens).toBeVisible();
+    await expect(lens.locator('.magnifier-document')).toHaveCSS('transform', /matrix\(2, 0, 0, 2,/);
+  });
 });
 
 test('Selected Day sun information follows selection, caches, and handles unavailable events', async ({ page }, testInfo) => {
@@ -377,17 +501,15 @@ test('loads the local app shell and opens Settings without browser errors', asyn
   await expect(header.locator('#headerLocation')).toHaveCount(0);
   const actions = header.locator('.header-action');
   expect(await actions.evaluateAll((controls) => controls.map((control) => control.getAttribute('aria-label'))))
-    .toEqual(['Open Settings', 'Play all enabled announcements', 'View seasonal scenery', 'Open monthly report for printing']);
-  expect((await actions.allTextContents()).map((text) => text.trim())).toEqual(['', '', '', '']);
+    .toEqual(['Open Settings', 'Play all enabled announcements', 'View seasonal scenery', 'Open monthly report for printing', 'Dashboard magnifier']);
+  expect((await actions.allTextContents()).map((text) => text.trim())).toEqual(['', '', '', '', '']);
   await expect(header.locator('.settings-trigger')).toHaveAttribute('title', 'Open Settings');
   await expect(header.locator('.scenery-trigger')).toHaveAttribute('title', 'View seasonal scenery');
   await expect(header.locator('#printBtn')).toHaveAttribute('title', 'Open monthly report for printing');
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
     const dateBox = await header.locator('#headerDate').boundingBox();
-    const actionBoxes = await Promise.all(
-      ['.settings-trigger', '#playAnnouncements', '.scenery-trigger', '#printBtn'].map((selector) => header.locator(selector).boundingBox()),
-    );
+    const actionBoxes = await Promise.all((await actions.all()).map((action) => action.boundingBox()));
     for (const [index, box] of actionBoxes.entries()) {
       if (index) expect(box.x).toBeGreaterThan(actionBoxes[index - 1].x + actionBoxes[index - 1].width);
       expect(box.width).toBe(46);

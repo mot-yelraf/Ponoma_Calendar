@@ -66,6 +66,35 @@ def test_config_endpoint_rejects_nan_without_persisting_it(monkeypatch, tmp_path
     assert not store.config_path.exists()
 
 
+def test_config_saves_optional_altitude_and_accepts_zero_coordinates(monkeypatch, tmp_path):
+    client, store = _client(monkeypatch, tmp_path)
+    location = {"latitude": 0, "longitude": 0, "timezone_name": "UTC"}
+
+    assert client.post("/api/config", json={**location, "altitude": 10001}).status_code == 400
+    assert not store.config_path.exists()
+    saved = client.post("/api/config", json={**location, "altitude": "-12.345"}).json()
+    assert saved["config"]["altitude"] == -12.35
+    assert store.load_location().altitude == -12.35
+    assert client.post("/api/config", json=location).json()["config"]["altitude"] == -12.35
+    assert 'name="altitude"' in client.get("/").text
+    cleared = client.post("/api/config", json={**location, "altitude": ""}).json()
+    assert cleared["config"]["altitude"] is None
+    assert store.load_location().altitude is None
+
+
+def test_detect_ip_location_fills_a_draft_without_saving(monkeypatch, tmp_path):
+    client, store = _client(monkeypatch, tmp_path)
+    detected = config_store.DetectedLocation(
+        config=BiodynamicConfig(32.7701, -108.2803, "America/Denver"),
+        source="ip",
+    )
+    monkeypatch.setattr(app_module, "_detect_location_from_ip", lambda **kwargs: detected)
+    response = client.post("/api/config/detect")
+    assert response.status_code == 200
+    assert response.json()["config"]["longitude"] == -108.2803
+    assert not store.config_path.exists()
+
+
 def test_note_endpoint_validates_date_and_size(monkeypatch, tmp_path):
     client, store = _client(monkeypatch, tmp_path)
 

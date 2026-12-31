@@ -238,7 +238,7 @@ You can also provide config by environment variables:
 - Future planning ranges are cached in `calendar_cache.json` with stable keys so expensive range generation can be reused across app restarts and day changes.
 - The calendar is also included in Sensorius; this repository remains available
   as the standalone library and app.
-- Use **Settings → Location → Detect Location** to re-run auto-detection. Manually saved coordinates still take precedence until detection is requested.
+- Use **Settings → Location → Detect & Fill** to preview detected coordinates in both formats. Select **Save Location** to apply them.
 
 ## Attribution
 

@@ -53,10 +53,12 @@ from .config_store import (
     CalendarStore,
     DetectedLocation,
     StorageError,
+    _detect_location_from_ip,
     create_store,
 )
 from .localization import resolve_display_locale
 from .speech import FOLLOW_DISPLAY, SpeechChoice, play_on_host, render_speech, speech_locale, speech_options
+from .storage_validation import _valid_altitude
 from .sun_info import selected_day_sun
 from .theme_manager import MAX_UPLOAD_BYTES, ThemeManager, ThemeValidationError
 
@@ -75,6 +77,7 @@ class ConfigRequest(BaseModel):
 
     latitude: Any = None
     longitude: Any = None
+    altitude: Any = None
     timezone_name: Any = ""
     first_frost: Any = ""
     last_frost: Any = ""
@@ -365,8 +368,8 @@ async def _cached_calendar_payload_async(
 
 
 def _valid_manual_config(body: dict[str, object]) -> tuple[BiodynamicConfig | None, str]:
-    lat_raw = str(body.get("latitude") or "").strip()
-    lon_raw = str(body.get("longitude") or "").strip()
+    lat_raw = str(body["latitude"]).strip() if body.get("latitude") is not None else ""
+    lon_raw = str(body["longitude"]).strip() if body.get("longitude") is not None else ""
     tz_name = str(body.get("timezone_name") or "").strip()
     if not lat_raw and not lon_raw:
         return None, "auto"
@@ -542,7 +545,8 @@ def create_app(
         system_locale = resolve_display_locale("system", request.headers.get("accept-language", ""))
         voices = await asyncio.to_thread(speech_options, system_locale)
         selected_date_loader = getattr(app_store, "load_selected_date_announcement", None)
-        config = app_store.load()
+        location = _load_location(app_store)
+        config = location.config if location is not None else None
         appearance_theme = _appearance_theme(active_theme_manager, app_store)
         automatic_theme = _automatic_theme(config)
         appearance_style_values = active_theme_manager.style_values(appearance_theme)
@@ -566,6 +570,7 @@ def create_app(
                 "max_announcements": MAX_ANNOUNCEMENTS,
                 "selected_date_enabled": selected_date_loader() if callable(selected_date_loader) else False,
                 "config": config,
+                "location": location,
                 "notes": app_store.load_notes(),
                 "plantings": _load_plantings(app_store),
                 "app_version": _project_version(),
@@ -715,6 +720,12 @@ def create_app(
 
     @app.post("/api/config", response_class=JSONResponse)
     async def api_config(body: ConfigRequest):
+        altitude = _valid_altitude(body.altitude)
+        if altitude is None and body.altitude is not None and str(body.altitude).strip():
+            return JSONResponse(
+                {"error": "invalid_config", "reason": "Altitude must be between -500 and 10000 meters."},
+                status_code=400,
+            )
         config, error = _valid_manual_config(body.model_dump())
         if error == "auto":
             detected = await asyncio.to_thread(app_store.reset_location)
@@ -728,16 +739,28 @@ def create_app(
         if config is None:
             return JSONResponse({"error": "invalid_config", "reason": error}, status_code=400)
         missing = {"first_frost", "last_frost", "season_mode"} - body.model_fields_set
-        if missing:
-            current = await asyncio.to_thread(app_store.load)
+        if missing or "altitude" not in body.model_fields_set:
+            saved = await asyncio.to_thread(_load_location, app_store)
+            current = saved.config if saved is not None else None
             if current and (current.latitude, current.longitude, current.timezone_name) == (
                 config.latitude, config.longitude, config.timezone_name,
             ):
                 config = replace(config, **{key: getattr(current, key) for key in missing})
-        app_store.save(config, source="manual")
+                if "altitude" not in body.model_fields_set:
+                    altitude = saved.altitude
+        if altitude is not None:
+            altitude = round(altitude, 2)
+        await asyncio.to_thread(app_store.save, config, source="manual", altitude=altitude)
         archives.notify_data_changed()
-        location = DetectedLocation(config=config, source="manual")
+        location = DetectedLocation(config=config, source="manual", altitude=altitude)
         return JSONResponse({"ok": True, "config": _config_payload(config, location), "location": _location_payload(location)})
+
+    @app.post("/api/config/detect", response_class=JSONResponse)
+    async def api_config_detect():
+        detected = await asyncio.to_thread(_detect_location_from_ip, timeout_sec=3.5)
+        if detected.config is None:
+            return JSONResponse({"ok": False, "reason": "location_detection_failed"}, status_code=503)
+        return JSONResponse({"ok": True, "config": _config_payload(detected.config, detected)})
 
     @app.post("/api/config/reset", response_class=JSONResponse)
     async def api_config_reset():
