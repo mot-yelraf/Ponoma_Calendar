@@ -317,6 +317,8 @@ The standalone app stores local runtime JSON under `~/.biodynamic_calendar/`:
 The standalone app stores its location in `~/.biodynamic_calendar/config.json`.
 On startup, it uses IP geolocation for automatic locations and keeps any manually
 saved location. Use **Settings → Location → Save Location** to save your own
-coordinates and timezone, or **Detect Location** to run detection again. If
-detection fails, the saved location stays in place.
+coordinates, optional altitude, and timezone. **Detect & Fill** previews the
+server's IP location when **IP Location** is checked. Clear the checkbox to use
+the browser's device location on a secure origin with location permission.
+Select **Save Location** to apply the filled values.
 Changing the saved latitude, longitude, or timezone clears `calendar_cache.json`.

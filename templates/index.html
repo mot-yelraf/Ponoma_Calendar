@@ -50,6 +50,12 @@
               <path d="M7 8V3h10v5M7 17H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-3M7 14h10v7H7zm10-3h1"/>
             </svg>
           </a>
+          <button type="button" class="header-action" id="magnifierToggle" aria-label="{{ t("Dashboard magnifier") }}" title="{{ t("Dashboard magnifier") }}" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <circle cx="10" cy="10" r="6"/>
+              <path d="m14.5 14.5 5.5 5.5M7.5 10h5M10 7.5v5"/>
+            </svg>
+          </button>
         </div>
       </div>
     </header>
@@ -340,6 +346,8 @@
     <section id="printReport" class="print-report" aria-hidden="true"></section>
   </main>
 
+  <div class="dashboard-magnifier" aria-hidden="true" inert hidden></div>
+
   <dialog class="settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
     <div class="settings-shell">
       <header class="settings-modal-header">
@@ -364,10 +372,33 @@
               <p>{{ t("Set the location used for local astronomy and biodynamic times.") }}</p>
             </div>
             <form id="configForm" class="settings-form">
-              <div class="settings-field-grid location-grid">
+              <div class="location-timezone">
                 <label>{{ t("Timezone") }}<input name="timezone_name" type="text" value="{{ config.timezone_name if config else '' }}" placeholder="America/Denver" required></label>
-                <label>{{ t("Latitude") }}<input name="latitude" type="number" min="-90" max="90" step="0.00001" value="{{ '%.5f'|format(config.latitude) if config else '' }}" required></label>
-                <label>{{ t("Longitude") }}<input name="longitude" type="number" min="-180" max="180" step="0.00001" value="{{ '%.5f'|format(config.longitude) if config else '' }}" required></label>
+              </div>
+              <div class="settings-field-grid location-grid">
+                {% for axis, label, limit, coordinate, positive, negative in [
+                  ('latitude', 'Latitude', 90, config.latitude if config else '', ('N', 'North'), ('S', 'South')),
+                  ('longitude', 'Longitude', 180, config.longitude if config else '', ('E', 'East'), ('W', 'West'))
+                ] %}
+                <div data-coordinate>
+                  <label>{{ t(label) }}<input name="{{ axis }}" type="number" min="-{{ limit }}" max="{{ limit }}" step="any" inputmode="decimal" value="{{ coordinate }}" required></label>
+                  <div class="location-dms" role="group" aria-label="{{ t(label ~ ' in degrees, minutes, and seconds') }}" dir="ltr">
+                    {% for unit, symbol, maximum, step in [('degrees', '°', limit, 1), ('minutes', '′', 59, 1), ('seconds', '″', 59.99, 0.01)] %}
+                    <label><input type="number" min="0" max="{{ maximum }}" step="{{ step }}" inputmode="{{ 'decimal' if unit == 'seconds' else 'numeric' }}" data-dms="{{ unit }}" aria-label="{{ t(label ~ ' ' ~ unit) }}"><span aria-hidden="true">{{ symbol }}</span></label>
+                    {% endfor %}
+                    <select data-dms="hemisphere" aria-label="{{ t(label ~ ' hemisphere') }}">
+                      {% for short, full in [positive, negative] %}
+                      <option value="{{ short }}" label="{{ t(short) }}" aria-label="{{ t(full) }}">{{ t(short) }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+                </div>
+                {% endfor %}
+                <label>{{ t("Altitude (m)") }}<input name="altitude" type="number" min="-500" max="10000" step="any" inputmode="decimal" value="{{ location.altitude if location and location.altitude is not none else '' }}"></label>
+              </div>
+              <div class="settings-pane-actions location-detect">
+                <label><input id="ipLocation" type="checkbox" checked>{{ t("IP Location") }}</label>
+                <button type="button" id="detectLocationBtn" class="secondary-btn"><span class="button-label">{{ t("Detect & Fill") }}</span><span class="button-spinner" aria-hidden="true"></span></button>
               </div>
               <div class="settings-field-grid garden-location-grid">
                 <label>{{ t("Typical first frost") }}<input name="first_frost" type="text" placeholder="MM-DD" maxlength="5" pattern="[0-9]{2}-[0-9]{2}" aria-describedby="frostDateHelp" value="{{ config.first_frost if config else '' }}"></label>
@@ -381,7 +412,6 @@
               </div>
               <p id="frostDateHelp" class="garden-location-help">{{ t("Frost dates are optional. Enter both as MM-DD to mark the typical frost season each year.") }}</p>
               <div class="settings-pane-actions">
-                <button type="button" id="resetLocationBtn" class="secondary-btn"><span class="button-label">{{ t("Detect Location") }}</span><span class="button-spinner" aria-hidden="true"></span></button>
                 <button type="submit" id="saveLocationBtn"><span class="button-label">{{ t("Save Location") }}</span><span class="button-spinner" aria-hidden="true"></span></button>
               </div>
             </form>
@@ -626,5 +656,6 @@
   <script type="module" src="/static/announcements.js?v={{ app_version }}"></script>
   <script type="module" src="/static/archives.js?v={{ app_version }}"></script>
   <script type="module" src="/static/app.js?v={{ app_version }}"></script>
+  <script type="module" src="/static/magnifier.js?v={{ app_version }}"></script>
 </body>
 </html>

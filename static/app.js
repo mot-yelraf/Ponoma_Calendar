@@ -2233,36 +2233,117 @@ document.getElementById("customThemeCollections")?.addEventListener("click", (ev
   if (button) void deleteCustomTheme(button);
 });
 
-function applyConfigToForm(config, { preserveDraft = false } = {}) {
-  const form = document.getElementById("configForm");
-  if (!form || !config || !Number.isFinite(config.latitude) || !Number.isFinite(config.longitude) || !config.timezone_name) {
+const locationForm = document.getElementById("configForm");
+const coordinates = [...locationForm.querySelectorAll("[data-coordinate]")].map((group) => ({
+  decimal: group.querySelector("[name]"),
+  degrees: group.querySelector('[data-dms="degrees"]'),
+  minutes: group.querySelector('[data-dms="minutes"]'),
+  seconds: group.querySelector('[data-dms="seconds"]'),
+  hemisphere: group.querySelector('[data-dms="hemisphere"]'),
+}));
+
+function decimalCoordinate(value) {
+  return value.toFixed(6).replace(/(\.\d{5})0$/, "$1");
+}
+
+function fillDms({ decimal, degrees, minutes, seconds, hemisphere }, { setDefaults = false } = {}) {
+  seconds.setCustomValidity("");
+  const value = decimal.valueAsNumber;
+  const hundredths = Math.round(Math.abs(value) * 360000);
+  const parts = [
+    [degrees, Number.isFinite(value) ? String(Math.floor(hundredths / 360000)) : ""],
+    [minutes, Number.isFinite(value) ? String(Math.floor(hundredths / 6000) % 60) : ""],
+    [seconds, Number.isFinite(value) ? ((hundredths % 6000) / 100).toFixed(2) : ""],
+  ];
+  for (const [field, part] of parts) {
+    if (setDefaults) field.defaultValue = part;
+    field.value = part;
+  }
+  const direction = hemisphere.options[Number(decimal.value.startsWith("-"))];
+  if (setDefaults) {
+    for (const option of hemisphere.options) option.defaultSelected = option === direction;
+  }
+  hemisphere.value = direction.value;
+}
+
+for (const coordinate of coordinates) {
+  const { decimal, degrees, minutes, seconds, hemisphere } = coordinate;
+  const parts = [degrees, minutes, seconds];
+  fillDms(coordinate, { setDefaults: true });
+  decimal.addEventListener("input", () => {
+    if (!decimal.validity.badInput) fillDms(coordinate);
+  });
+  const updateDecimal = () => {
+    seconds.setCustomValidity("");
+    const [d, m, s] = parts.map((field) => field.valueAsNumber);
+    const magnitude = d + m / 60 + s / 3600;
+    const exceedsLimit = magnitude > Number(decimal.max);
+    if (exceedsLimit && parts.every((field) => field.validity.valid)) {
+      seconds.setCustomValidity(t("At the coordinate limit, minutes and seconds must be zero."));
+    }
+    if (!Number.isFinite(magnitude) || parts.some((field) => !field.validity.valid)) {
+      decimal.value = "";
+      return;
+    }
+    const absolute = decimalCoordinate(magnitude);
+    decimal.value = hemisphere.selectedIndex === 1 ? "-" + absolute : absolute;
+  };
+  for (const field of parts) field.addEventListener("input", updateDecimal);
+  hemisphere.addEventListener("change", updateDecimal);
+}
+
+function applyConfigToForm(config, { preserveDraft = false, detected = false } = {}) {
+  if (!config || !Number.isFinite(config.latitude) || !Number.isFinite(config.longitude) || !config.timezone_name) {
     return;
   }
-  const { latitude, longitude, timezone_name: timezone, first_frost, last_frost, season_mode } = form.elements;
-  const fields = [latitude, longitude, timezone, first_frost, last_frost];
+  const { latitude, longitude, altitude, timezone_name, first_frost, last_frost, season_mode } = locationForm.elements;
+  const fields = [
+    [latitude, decimalCoordinate(config.latitude)],
+    [longitude, decimalCoordinate(config.longitude)],
+    [altitude, String(config.altitude ?? "")],
+    [timezone_name, config.timezone_name],
+  ];
+  const garden = [[first_frost, config.first_frost ?? ""], [last_frost, config.last_frost ?? ""]];
   if (preserveDraft && (
-    fields.some((field) => field.value !== field.defaultValue || field.validity.badInput) ||
-    !season_mode.selectedOptions[0]?.defaultSelected
+    [...locationForm.querySelectorAll('input:not([type="checkbox"])')].some(
+      (field) => field.value !== field.defaultValue || field.validity.badInput
+    ) ||
+    [...locationForm.querySelectorAll("select")].some((field) => !field.selectedOptions[0]?.defaultSelected)
   )) {
     return;
   }
-  const values = [
-    config.latitude.toFixed(5), config.longitude.toFixed(5), config.timezone_name,
-    config.first_frost ?? "", config.last_frost ?? "",
-  ];
-  for (const [index, field] of fields.entries()) {
-    field.defaultValue = values[index];
-    field.value = values[index];
+  if (!detected) fields.push(...garden);
+  for (const [field, value] of fields) {
+    if (!detected) field.defaultValue = value;
+    field.value = value;
   }
-  const season = config.season_mode ?? "auto";
-  for (const option of season_mode.options) option.defaultSelected = option.value === season;
-  season_mode.value = season;
+  for (const coordinate of coordinates) fillDms(coordinate, { setDefaults: !detected });
+  if (!detected) {
+    const season = config.season_mode ?? "auto";
+    for (const option of season_mode.options) option.defaultSelected = option.value === season;
+    season_mode.value = season;
+  }
+}
+
+function detectDeviceLocation() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      reject(new Error("Device location is unavailable."));
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(({ coords }) => resolve({
+      latitude: coords.latitude,
+      longitude: coords.longitude,
+      altitude: coords.altitude,
+      timezone_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    }), reject, { timeout: 10000 });
+  });
 }
 
 function setLocationBusy(activeButton, busy) {
   const buttons = [
     document.getElementById("saveLocationBtn"),
-    document.getElementById("resetLocationBtn"),
+    document.getElementById("detectLocationBtn"),
   ].filter(Boolean);
   buttons.forEach((button) => {
     button.disabled = busy;
@@ -2271,7 +2352,7 @@ function setLocationBusy(activeButton, busy) {
   });
 }
 
-document.getElementById("configForm").addEventListener("submit", async (ev) => {
+locationForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const saveButton = document.getElementById("saveLocationBtn");
   const status = document.getElementById("status");
@@ -2304,27 +2385,28 @@ document.getElementById("configForm").addEventListener("submit", async (ev) => {
   }
 });
 
-document.getElementById("resetLocationBtn").addEventListener("click", async () => {
-  const resetButton = document.getElementById("resetLocationBtn");
+document.getElementById("detectLocationBtn").addEventListener("click", async (event) => {
+  const detectButton = event.currentTarget;
   const status = document.getElementById("status");
-  setLocationBusy(resetButton, true);
-  status.textContent = t("Resetting location.");
+  const useIpLocation = document.getElementById("ipLocation").checked;
+  setLocationBusy(detectButton, true);
+  status.textContent = t("Detecting location.");
   try {
-    const resp = await fetch("/api/config/reset", { method: "POST" });
-    const payload = await resp.json();
-    if (!resp.ok || !payload.ok) {
-      status.textContent = t("Location reset failed.");
-      return;
+    let config;
+    if (useIpLocation) {
+      const response = await fetch("/api/config/detect", { method: "POST" });
+      const payload = await response.json();
+      if (!response.ok || !payload.ok) throw new Error("Location detection failed.");
+      config = payload.config;
+    } else {
+      config = await detectDeviceLocation();
     }
-    applyConfigToForm(payload.config || null);
-    status.textContent = t("Location reset.");
-    clearPerformanceCaches();
-    state.followCurrentMonth = true;
-    state.selectionPinned = false;
-    state.selectedDate = "";
-    await loadCalendar("");
+    applyConfigToForm(config, { detected: true });
+    status.textContent = t("Location filled. Review and save.");
   } catch (err) {
-    status.textContent = t("Location reset failed.");
+    status.textContent = useIpLocation
+      ? t("IP location detection failed.")
+      : t("Device location is unavailable. Check your browser permissions.");
   } finally {
     setLocationBusy(null, false);
   }
@@ -2500,6 +2582,7 @@ document.addEventListener("keydown", (ev) => {
 function redrawCurrentAstro() {
   drawSunGraph((state.payload || {}).astro || null);
   if (sunMoon29IsOpen()) drawSunMoon29Day((state.payload || {}).astro || null);
+  document.getElementById("sunGraph").dispatchEvent(new Event("dashboard-graphics-redrawn", { bubbles: true }));
 }
 
 async function refreshCurrentStatus() {

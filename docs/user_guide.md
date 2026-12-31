@@ -27,7 +27,7 @@ The usual installed launchers are:
 - macOS or Linux: `~/Ponoma/run_bd_calendar_gui.sh`
 - Windows: `C:\Users\<name>\Ponoma\run_bd_calendar_gui.cmd`
 
-The browser tab is titled **Ponoma**. The header shows **Ponoma**, the local date and time, then a row with a settings gear, megaphone, scenery image, and printer, in that order. Open **Settings** to see the application version beside the Ponoma name and the active coordinates under **Location**. The displayed time and all calendar boundaries use the configured timezone, which may differ from the timezone of the device viewing the page.
+The browser tab is titled **Ponoma**. The header shows **Ponoma**, the local date and time, then a row with a settings gear, megaphone, scenery image, printer, and magnifier. Open **Settings** to see the application version beside the Ponoma name and the active coordinates under **Location**. The displayed time and all calendar boundaries use the configured timezone, which may differ from the timezone of the device viewing the page.
 
 ## Quickstart
 
@@ -53,6 +53,7 @@ Each header icon sits in a separate oval colored by the active theme. Hover over
 - <img src="screenshots/user-guide/icons/megaphone.svg" alt="" width="18" height="18"> The **megaphone** plays all enabled announcements through the calendar host.
 - <img src="screenshots/user-guide/icons/scenery.svg" alt="" width="18" height="18"> The **scenery image** displays the current seasonal valley background.
 - <img src="screenshots/user-guide/icons/printer.svg" alt="" width="18" height="18"> The **printer** opens a print-friendly report for the displayed month.
+- The **magnifier** toggles a rectangular 2× lens over dashboard text and graphics. Move the mouse to position it. On a touch screen, the lens follows your finger as the dashboard scrolls normally. Select the icon again to turn it off.
 
 ### Moon Now and Lunar Cycle
 
@@ -196,10 +197,10 @@ Select **Settings** in the header. Each pane saves independently. A save in one 
 
 ![Location settings](screenshots/user-guide/settings-location.jpg)
 
-- **Latitude** accepts -90 through 90.
-- **Longitude** accepts -180 through 180.
+- Enter **Latitude** and **Longitude** in decimal degrees or in degrees, minutes, and seconds with a hemisphere. The corresponding fields fill in automatically. Latitude accepts -90 through 90, and longitude accepts -180 through 180.
+- **Altitude (m)** is optional and saves the site's elevation in meters.
 - **Timezone** must be a valid IANA timezone such as `America/Denver`, `Europe/London`, or `Australia/Sydney`.
-- **Detect Location** discards manual location values after successful detection, fills the form, saves the detected location, and reloads the calendar.
+- **Detect & Fill** fills both coordinate formats and the timezone. With **IP Location** checked, it uses the calendar server's IP location. Clear the checkbox to use browser geolocation, which requires permission and a secure origin. Device detection also fills altitude when available.
 - **Save Location** validates and saves the values currently in the form.
 
 Latitude, longitude, and timezone must describe the same place. An incorrect timezone can shift day boundaries, event times, month selection, and the meaning of "today" even when the coordinates are correct.
@@ -316,9 +317,9 @@ The title and date stay above the dashboard icons. Tap an icon to open its contr
 
 ### Set the Calendar's Location
 
-Tap **Settings**, then **Location**. As the right-hand screenshot shows, timezone, latitude, and longitude are stacked one above another. Swipe within the settings content to reach the controls below the visible fields on a smaller screen.
+Tap **Settings**, then **Location**. The fields stack on a narrow screen. Swipe within Settings to reach the detection and save controls.
 
-Enter the location you want the calendar to describe, then tap **Save Location** and check the save feedback. **Detect Location** uses the calendar server's location detection, not the phone's GPS; verify its result before relying on the times. Opening the app on a phone does not automatically change the calendar's location or timezone.
+Enter the location manually or use **Detect & Fill**. Clear **IP Location** to request your phone's location if your browser allows it. Review the coordinates and timezone, then tap **Save Location**.
 
 Tap the **X** at the upper right to close Settings and return to the dashboard. Location changes affect the shared calendar, including other devices viewing this server.
 
