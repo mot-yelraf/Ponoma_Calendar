@@ -128,9 +128,10 @@ When you make a code or repository content change, update `[project].version` in
 `pyproject.toml` using:
 
 ```text
-v0.<year>.<doy>.<x>
+v<major>.<year>.<doy>.<x>
 ```
 
+- `<major>`: Major version number. Change it only when the maintainer explicitly instructs you to do so.
 - `<year>`: 2-digit year.
 - `<doy>`: 3-digit day of year.
 - `<x>`: per-day incrementing patch counter.
@@ -138,17 +139,18 @@ v0.<year>.<doy>.<x>
 Rule:
 
 1. Read the current version from `[project].version` in `pyproject.toml`.
-2. If `<year>` and `<doy>` match today, increment `<x>` by 1.
-3. If the day changed, reset `<x>` to `1`.
-4. If the current version does not use this format, initialize it for today with
-   `<x>` set to `1`.
-5. Preserve zero padding.
-6. Only update the version string, not unrelated lines.
+2. Carry forward `<major>` unless the maintainer specifies a new value. If the
+   current major cannot be determined, ask the maintainer for it.
+3. If `<year>` and `<doy>` match today, increment `<x>` by 1. Otherwise, set
+   today's date and reset `<x>` to `1`. Use the same reset when migrating a
+   version that does not use this format.
+4. Preserve zero padding for `<year>` and `<doy>`.
+5. Limit the edit in `pyproject.toml` to the version string.
 
 Example:
 
-- `v0.26.057.2` becomes `v0.26.057.3` on the same day.
-- `v0.26.057.2` becomes `v0.26.058.1` on the next day.
+- `v1.27.001.1` becomes `v1.27.001.2` on the same day.
+- `v1.27.001.1` becomes `v1.27.002.1` on the next day.
 
 Do not store or update the project version in `src/biodynamic_calendar/__init__.py`.
 

@@ -16,7 +16,7 @@ def launcher_home(tmp_path, monkeypatch):
     home.mkdir()
     monkeypatch.setattr(Path, "home", lambda: home)
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setattr(launch_icons, "version", lambda name: "0.26.279.1")
+    monkeypatch.setattr(launch_icons, "version", lambda name: "1.27.1.2")
     return home
 
 
@@ -36,7 +36,8 @@ def test_launcher_executes_selected_runtime_and_preserves_arguments(tmp_path, la
     assert bundle.name == "Ponoma.app"
     assert document["CFBundleDisplayName"] == document["CFBundleName"] == "Ponoma"
     assert document["CFBundleIdentifier"] == launch_icons.MACOS_LAUNCHER_ID
-    assert document["CFBundleVersion"] == "26.279.1"
+    assert document["CFBundleShortVersionString"] == "1.27.1"
+    assert document["CFBundleVersion"] == "27.1.2"
     assert document[launch_icons.INSTALL_DIRECTORY_KEY] == str(runtime)
     assert (bundle / "Contents/Resources" / launch_icons.MACOS_ICON_PATH.name).read_bytes() == launch_icons.MACOS_ICON_PATH.read_bytes()
     result = subprocess.run([str(bundle / "Contents/MacOS/Ponoma"), "argument with spaces"], capture_output=True, text=True)

@@ -462,7 +462,7 @@ test('loads the local app shell and opens Settings without browser errors', asyn
   }, manifest.icons[0].src);
   expect(iconSize).toEqual([512, 512]);
   const appleIconHref = await page.locator('link[rel="apple-touch-icon"]').getAttribute('href');
-  expect(appleIconHref).toMatch(/^\/apple-touch-icon\.png\?v=v0\./);
+  expect(appleIconHref).toMatch(/^\/apple-touch-icon\.png\?v=v\d+\.\d{2}\.\d{3}\.\d+$/);
   const appleIconSize = await page.evaluate(async (src) => {
     const icon = new Image();
     icon.src = src;
@@ -523,7 +523,8 @@ test('loads the local app shell and opens Settings without browser errors', asyn
   }
   await page.getByRole('button', { name: 'Open Settings' }).click();
   const settingsBrand = page.locator('.settings-eyebrow');
-  await expect(settingsBrand.locator('.settings-version')).toHaveText(/^v0\./);
+  const iconVersion = new URL(appleIconHref, page.url()).searchParams.get('v');
+  await expect(settingsBrand.locator('.settings-version')).toHaveText(iconVersion);
   const brandBox = await settingsBrand.locator('span').first().boundingBox();
   const versionBox = await settingsBrand.locator('.settings-version').boundingBox();
   expect(versionBox.x).toBeGreaterThanOrEqual(brandBox.x + brandBox.width);

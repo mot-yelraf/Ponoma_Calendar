@@ -310,6 +310,13 @@ def test_server_launcher_local_host_override_prints_local_browse_hint(monkeypatc
     assert "For LAN access, restart with: biodynamic-calendar-server --lan" in output
 
 
+def test_app_version_restores_date_padding_from_package_metadata(monkeypatch, tmp_path):
+    monkeypatch.setattr(app_module, "BASE_DIR", tmp_path)
+    monkeypatch.setattr(app_module.metadata, "version", lambda name: "1.27.1.1")
+
+    assert app_module._project_version() == "v1.27.001.1"
+
+
 def test_app_startup_logs_version(monkeypatch, caplog):
     async def fake_bootstrap_astral_location(**_kwargs):
         return SimpleNamespace(config=object())
@@ -318,13 +325,14 @@ def test_app_startup_logs_version(monkeypatch, caplog):
         async with app_module._lifespan(app_module.FastAPI()):
             pass
 
-    monkeypatch.setattr(app_module, "_project_version", lambda: "v0.test")
+    app_version = "v2.27.001.1"
+    monkeypatch.setattr(app_module, "_project_version", lambda: app_version)
     monkeypatch.setattr(app_module, "_bootstrap_astral_location", fake_bootstrap_astral_location)
     caplog.set_level(logging.INFO, logger="uvicorn.error")
 
     asyncio.run(run_lifespan())
 
-    assert "BD Calendar app version: v0.test" in caplog.text
+    assert f"BD Calendar app version: {app_version}" in caplog.text
 
 
 def test_app_shutdown_cancels_location_retry(monkeypatch):

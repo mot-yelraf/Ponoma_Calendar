@@ -252,7 +252,7 @@ def test_apple_touch_icon_discovery_and_versioned_link(monkeypatch, tmp_path):
     parser = IconParser()
     parser.feed(client.get("/").text)
     assert len(parser.hrefs) == 1
-    assert parser.hrefs[0].startswith("/apple-touch-icon.png?v=v0.")
+    assert parser.hrefs[0] == f"/apple-touch-icon.png?v={app_module._project_version()}"
     canonical = client.get(parser.hrefs[0]).content
     with Image.open(BytesIO(canonical)) as icon:
         assert icon.format == "PNG"
