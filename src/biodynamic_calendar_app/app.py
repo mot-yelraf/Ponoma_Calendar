@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import subprocess
 import wave
 import tomllib
@@ -152,7 +153,12 @@ def _project_version() -> str:
         installed_version = metadata.version("biodynamic-calendar")
     except metadata.PackageNotFoundError:
         return ""
-    return installed_version if installed_version.startswith("v") else f"v{installed_version}"
+    release = installed_version.removeprefix("v")
+    match = re.fullmatch(r"([0-9]+)\.([0-9]{1,2})\.([0-9]{1,3})\.([0-9]+)", release)
+    if match:
+        major, year, day, patch = match.groups()
+        return f"v{major}.{year.zfill(2)}.{day.zfill(3)}.{patch}"
+    return f"v{release}"
 
 
 def _config_payload(config: BiodynamicConfig, location: DetectedLocation | None = None) -> dict[str, object]:

@@ -44,7 +44,10 @@ def write_macos_app_launcher(runtime_dir: Path) -> Path:
     resources = bundle / "Contents" / "Resources"
     executable_dir.mkdir(parents=True, exist_ok=True)
     resources.mkdir(parents=True, exist_ok=True)
-    bundle_version = version("biodynamic-calendar").removeprefix("v0.").removeprefix("0.")
+    release = version("biodynamic-calendar").removeprefix("v")
+    # macOS uses three components for the release and build versions.
+    short_version, _, _ = release.rpartition(".")
+    _, _, bundle_version = release.partition(".")
     info.write_bytes(plistlib.dumps({
         "CFBundleDisplayName": APP_NAME,
         "CFBundleName": APP_NAME,
@@ -54,7 +57,7 @@ def write_macos_app_launcher(runtime_dir: Path) -> Path:
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundlePackageType": "APPL",
         "LSUIElement": True,
-        "CFBundleShortVersionString": bundle_version,
+        "CFBundleShortVersionString": short_version,
         "CFBundleVersion": bundle_version,
         INSTALL_DIRECTORY_KEY: str(runtime_dir),
     }))

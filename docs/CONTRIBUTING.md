@@ -153,12 +153,13 @@ Code or repository-content changes must update `[project].version` in
 `pyproject.toml` using this format:
 
 ```text
-v0.<year>.<doy>.<x>
+v<major>.<year>.<doy>.<x>
 ```
 
-Use the two-digit year, three-digit day of year, and a per-day patch counter.
-Increment `<x>` when the current version is already from today; otherwise reset
-`<x>` to `1`. Only update the version string.
+Carry forward `<major>` unless the maintainer explicitly instructs you to change
+it. Use the two-digit year, three-digit day of year, and a per-day patch counter.
+Increment `<x>` when the current version is already from today. Otherwise, reset
+`<x>` to `1`. Limit the edit in `pyproject.toml` to the version string.
 
 ## Pull Request Expectations
 
